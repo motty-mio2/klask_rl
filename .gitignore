@@ -1,3 +1,11 @@
+videos/
+# 実験ログ: 重いモデルウェイト・動画はGitから除外し、サマリーや設定・評価レポートは追跡
+experiments/**/models/
+experiments/**/videos/
+experiments/**/klask_tensorboard/
+experiments/exp*/models/
+experiments/exp*/videos/
+.env
 # Python-generated files
 __pycache__/
 *.py[oc]

@@ -3,9 +3,10 @@ name = "klask-mujoco"
 version = "0.1.0"
 description = "Add your description here"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 dependencies = [
   "gymnasium>=1.2.3",
+  "imageio[ffmpeg]>=2.38.1",
   "mujoco>=3.6.0",
   "mypy>=1.20.0",
   "onnx>=1.21.0",

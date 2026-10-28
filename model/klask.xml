@@ -5,6 +5,10 @@
         <flag energy="enable" contact="enable"/>
     </option>
 
+    <visual>
+        <global offwidth="1280" offheight="720"/>
+    </visual>
+
     <asset>
         <mesh name="board_mesh" file="KLASK_Board.stl" scale="0.001 0.001 0.001"/>
         <mesh name="striker_mesh" file="KLASK_Striker.stl" scale="0.001 0.001 0.001"/>
@@ -24,11 +28,12 @@
         
         <body name="board" pos="0 0 0">
             <geom type="mesh" mesh="board_mesh" material="board_mat" contype="0" conaffinity="0"/>
-            <geom type="box" size="0.1585 0.210 0.01" pos="0 0 -0.01" rgba="0 0 0 0"/>
-            <geom type="box" size="0.01 0.210 0.03" pos="-0.1685 0 0.02" rgba="0.5 0.3 0.1 0.2"/>
-            <geom type="box" size="0.01 0.210 0.03" pos="0.1685 0 0.02" rgba="0.5 0.3 0.1 0.2"/>
-            <geom type="box" size="0.1585 0.01 0.03" pos="0 0.220 0.02" rgba="0.5 0.3 0.1 0.2"/>
-            <geom type="box" size="0.1585 0.01 0.03" pos="0 -0.220 0.02" rgba="0.5 0.3 0.1 0.2"/>
+            <!-- 床・壁の摩擦は小さくしておき、接触時はパック/ストライカー側の値 (max則) が支配するようにする (DR 用) -->
+            <geom name="board_floor" type="box" size="0.1585 0.210 0.01" pos="0 0 -0.01" rgba="0 0 0 0" friction="0.01 0.001 0.00001"/>
+            <geom name="wall_left" type="box" size="0.01 0.210 0.03" pos="-0.1685 0 0.02" rgba="0.5 0.3 0.1 0.2" friction="0.005 0.001 0.00001" solref="0.005 1.0"/>
+            <geom name="wall_right" type="box" size="0.01 0.210 0.03" pos="0.1685 0 0.02" rgba="0.5 0.3 0.1 0.2" friction="0.005 0.001 0.00001" solref="0.005 1.0"/>
+            <geom name="wall_top" type="box" size="0.1585 0.01 0.03" pos="0 0.220 0.02" rgba="0.5 0.3 0.1 0.2" friction="0.005 0.001 0.00001" solref="0.005 1.0"/>
+            <geom name="wall_bottom" type="box" size="0.1585 0.01 0.03" pos="0 -0.220 0.02" rgba="0.5 0.3 0.1 0.2" friction="0.005 0.001 0.00001" solref="0.005 1.0"/>
             
             <site name="hole_player" pos="0 -0.174 0.001" size="0.018 0.001" type="cylinder" rgba="0 0 0 0.8"/>
             <site name="hole_opponent" pos="0 0.174 0.001" size="0.018 0.001" type="cylinder" rgba="0 0 0 0.8"/>
@@ -52,7 +57,8 @@
         <body name="puck" pos="0 0 0.01">
             <joint name="puck_free" type="free"/>
             <geom type="mesh" mesh="ball_mesh" material="puck_mat" contype="0" conaffinity="0"/>
-            <geom name="puck_geom" type="sphere" size="0.0075" mass="0.005" friction="0.05 0.005 0.0001"/>
+            <!-- condim=6 で転がり摩擦を有効化、solref でしっかり跳ね返る弾性を付与 -->
+            <geom name="puck_geom" type="sphere" size="0.0075" mass="0.005" condim="6" friction="0.03 0.002 0.0001" solref="0.005 1.0"/>
         </body>
     </worldbody>
 
