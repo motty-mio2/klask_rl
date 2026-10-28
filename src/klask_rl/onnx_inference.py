@@ -27,13 +27,14 @@ def main() -> None:
     print(f"Input name: {input_name}")
     print(f"Output name: {output_name}")
 
-    obs_dim = 4 * config.NUM_HISTORY_FRAMES
-    print(f"Expected observation dimension: {obs_dim} (4 variables * {config.NUM_HISTORY_FRAMES} frames)")
+    obs_dim = 6 * config.NUM_HISTORY_FRAMES + 6
+    print(f"Expected observation dimension: {obs_dim} (6 variables * {config.NUM_HISTORY_FRAMES} frames + 6 velocities)")
 
     # サンプル入力の作成 (バッチサイズ1, 観測値 obs_dim)
-    # 単一フレームの観測値: [Ball_X, Ball_Y, Ego_X, Ego_Y]
-    single_obs = np.array([0.5, -0.2, 0.1, -0.5], dtype=np.float32)
-    sample_obs = np.tile(single_obs, (1, config.NUM_HISTORY_FRAMES)).astype(np.float32)
+    # 単一フレームの観測値: [Ball_X, Ball_Y, Ego_X, Ego_Y, Opp_X, Opp_Y]
+    single_obs = np.array([0.5, -0.2, 0.1, -0.5, 0.0, 0.5], dtype=np.float32)
+    velocity = np.zeros(6, dtype=np.float32)  # [Ball_VX, Ball_VY, Ego_VX, Ego_VY, Opp_VX, Opp_VY]
+    sample_obs = np.concatenate([np.tile(single_obs, config.NUM_HISTORY_FRAMES), velocity])[None].astype(np.float32)
 
     # 推論実行
     # outputs[0] に行動 [Target_X, Target_Y] が返る

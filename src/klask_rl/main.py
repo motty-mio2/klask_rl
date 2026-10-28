@@ -3,15 +3,12 @@ import os
 import glfw  # type: ignore
 import mujoco  # type: ignore
 import numpy as np
+from utils import load_klask_model
 
 
 def main() -> None:
-    # XMLパス
-    current_dir = os.path.dirname(os.path.abspath(__file__))
-    xml_path = os.path.normpath(os.path.join(current_dir, "../../model/klask.xml"))
-
-    # モデルの読み込み
-    model = mujoco.MjModel.from_xml_path(xml_path)
+    # モデルの読み込み (描画用メッシュ欠落時も読み込めるローダを使用)
+    model = load_klask_model()
     data = mujoco.MjData(model)
 
     # GLFWの初期化
