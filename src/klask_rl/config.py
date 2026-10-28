@@ -111,6 +111,13 @@ PENALTY_PUCK_IN_OWN_HALF = 0.01
 PENALTY_NEAR_OWN_HOLE = 0.05
 NEAR_OWN_HOLE_RADIUS = 0.035  # [m]
 
+# コーナー脱出カリキュラム設定 (角押し込み・壁挟み癖の撲滅ドリル)
+CURRICULUM_CORNER_DRILL = False # 有効にすると自陣コーナー・壁際スタック局面を集中的にスポーン
+CORNER_DRILL_PROB = 0.60       # ドリル有効時、コーナー配置から開始する確率 (60%)
+PENALTY_PUSH_TO_CORNER = 3.0   # ボールを自陣奥 (vy < 0) や自陣コーナーへ押し込んだ時のペナルティ
+REWARD_CORNER_ESCAPE = 3.0     # コーナーから中央・前方へボールを救出・脱出させたボーナス
+PENALTY_WALL_PIN = 0.05        # 奥壁際 (Y < -0.16) でボールを壁に挟み続けている時の毎ステップペナルティ
+
 # 毎ステップのタイムペナルティ
 PENALTY_TIME = 0.003
 # タイムアウト (引き分け・膠着) 終了時のペナルティ (逃げ切り・お見合い防止)

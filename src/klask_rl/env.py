@@ -293,25 +293,41 @@ class KlaskEnv(gym.Env[np.ndarray, np.ndarray]):
         s1 = self.data.qpos[0:2] + np.array([0.0, -STRIKER_Y_OFFSET])
         s2 = self.data.qpos[2:4] + np.array([0.0, STRIKER_Y_OFFSET])
 
-        # パックの初期位置 (公式サーブ方式: 常に動いている状態からゲームを開始)
-        # 50% は P1 サーブ (自陣コーナーから相手陣地へ向けて打ち出し)
-        # 50% は P2 サーブ (相手陣コーナーから自陣へ向けて打ち出し)
-        is_p1_serve = self.np_random.random() < 0.5
+        # パックの初期位置
+        use_corner_drill = getattr(config, "CURRICULUM_CORNER_DRILL", False) and self.np_random.random() < getattr(config, "CORNER_DRILL_PROB", 0.6)
         side = 1.0 if self.np_random.random() < 0.5 else -1.0
-        corner_x = side * self.np_random.uniform(0.08, 0.13)
 
-        if is_p1_serve:
-            # P1 コーナーサーブ
-            puck = np.array([corner_x, -0.16])
-            serve_angle = self.np_random.uniform(np.pi * 0.25, np.pi * 0.75)  # 相手コート方向
-            serve_speed = self.np_random.uniform(0.3, 0.6)
-            serve_vel = serve_speed * np.array([np.cos(serve_angle), np.sin(serve_angle)])
+        if use_corner_drill:
+            # 【コーナー脱出カリキュラム】自陣コーナー・壁際スタック局面から開始
+            corner_x = side * self.np_random.uniform(0.08, 0.135)
+            corner_y = self.np_random.uniform(-0.19, -0.14)
+            puck = np.array([corner_x, corner_y])
+            # 止まりかけ〜低速 (0.05〜0.2 m/s)
+            drill_angle = self.np_random.uniform(-np.pi, np.pi)
+            drill_speed = self.np_random.uniform(0.02, 0.15)
+            serve_vel = drill_speed * np.array([np.cos(drill_angle), np.sin(drill_angle)])
+            # P1ストライカーはボールの前方・中央寄りに配置 (回り込んで前へ出す課題を与える)
+            self.data.qpos[0] = np.clip(corner_x * 0.4 + self.np_random.uniform(-0.03, 0.03), -self.range_x[1], self.range_x[1])
+            self.data.qpos[1] = np.clip(-0.08 + self.np_random.uniform(-0.03, 0.03) + STRIKER_Y_OFFSET, -self.range_y[1], self.range_y[1])
         else:
-            # P2 コーナーサーブ (P1視点では奥から手前に飛んでくる)
-            puck = np.array([corner_x, 0.16])
-            serve_angle = self.np_random.uniform(-np.pi * 0.75, -np.pi * 0.25)  # 自コート方向
-            serve_speed = self.np_random.uniform(0.3, 0.6)
-            serve_vel = serve_speed * np.array([np.cos(serve_angle), np.sin(serve_angle)])
+            # 公式サーブ方式: 常に動いている状態からゲームを開始
+            # 50% は P1 サーブ (自陣コーナーから相手陣地へ向けて打ち出し)
+            # 50% は P2 サーブ (相手陣コーナーから自陣へ向けて打ち出し)
+            is_p1_serve = self.np_random.random() < 0.5
+            corner_x = side * self.np_random.uniform(0.08, 0.13)
+
+            if is_p1_serve:
+                # P1 コーナーサーブ
+                puck = np.array([corner_x, -0.16])
+                serve_angle = self.np_random.uniform(np.pi * 0.25, np.pi * 0.75)  # 相手コート方向
+                serve_speed = self.np_random.uniform(0.3, 0.6)
+                serve_vel = serve_speed * np.array([np.cos(serve_angle), np.sin(serve_angle)])
+            else:
+                # P2 コーナーサーブ (P1視点では奥から手前に飛んでくる)
+                puck = np.array([corner_x, 0.16])
+                serve_angle = self.np_random.uniform(-np.pi * 0.75, -np.pi * 0.25)  # 自コート方向
+                serve_speed = self.np_random.uniform(0.3, 0.6)
+                serve_vel = serve_speed * np.array([np.cos(serve_angle), np.sin(serve_angle)])
 
         self.data.qpos[4:7] = [puck[0], puck[1], self.puck_radius]
         self.data.qpos[7:11] = [1.0, 0.0, 0.0, 0.0]
@@ -343,6 +359,7 @@ class KlaskEnv(gym.Env[np.ndarray, np.ndarray]):
         self.num_hits = 0
         self.stall_steps = 0
         self.prev_puck_y = float(puck[1])
+        self.puck_was_in_corner = bool(abs(puck[0]) > 0.07 and puck[1] < -0.13)
 
         return self._get_obs_p1(), {}
 
@@ -501,20 +518,41 @@ class KlaskEnv(gym.Env[np.ndarray, np.ndarray]):
 
         self.prev_puck_y = float(p_pos[1])
 
-        # 4. ヒット報酬: 接触開始時
+        # 4. コーナー脱出ボーナス: コーナー・奥壁際から中央・前方へボールを救出したボーナス
+        now_in_corner = bool(abs(p_pos[0]) > 0.07 and p_pos[1] < -0.13)
+        if getattr(config, "REWARD_CORNER_ESCAPE", 0.0) > 0.0:
+            if self.puck_was_in_corner and (p_pos[1] > -0.09 or abs(p_pos[0]) < 0.05):
+                reward += config.REWARD_CORNER_ESCAPE
+                self.puck_was_in_corner = False
+        else:
+            self.puck_was_in_corner = now_in_corner
+
+        # 5. ヒット報酬 & 自陣奥・コーナー押し込みペナルティ
         if self.hit_cooldown > 0:
             self.hit_cooldown -= 1
         if contact_started and self.hit_cooldown == 0:
             to_goal = self.hole_p2 - p_pos
             to_goal /= np.linalg.norm(to_goal) + 1e-6
             dv = float(np.dot(self.data.qvel[4:6] - puck_vel_before, to_goal))
-            # 触るだけで +1.5 の基本ボーナス (空振り後のリトライを強力に推奨)
-            # さらにゴール方向への速度増分 dv に応じて加点 (合計最大 config.REWARD_HIT_MAX)
-            base_hit = 1.5
-            extra_hit = min(max(0.0, dv) * config.REWARD_HIT, max(0.0, config.REWARD_HIT_MAX - base_hit))
-            reward += base_hit + extra_hit
+            puck_vel_now = self.data.qvel[4:6]
+
+            # 自陣で触った際、自陣奥 (vy < -0.05) へ押し込んでしまった場合はペナルティ
+            if p_pos[1] < 0.0 and puck_vel_now[1] < -0.05 and getattr(config, "PENALTY_PUSH_TO_CORNER", 0.0) > 0.0:
+                reward -= config.PENALTY_PUSH_TO_CORNER
+            else:
+                # 触るだけで +1.5 の基本ボーナス (空振り後のリトライを強力に推奨)
+                # さらにゴール方向への速度増分 dv に応じて加点 (合計最大 config.REWARD_HIT_MAX)
+                base_hit = 1.5
+                extra_hit = min(max(0.0, dv) * config.REWARD_HIT, max(0.0, config.REWARD_HIT_MAX - base_hit))
+                reward += base_hit + extra_hit
+
             self.hit_cooldown = config.HIT_COOLDOWN_STEPS
             self.num_hits += 1
+
+        # 6. 奥壁での押し付け挟みペナルティ (奥壁 Y < -0.16 でボールを壁に挟み続けて静止させるのを防止)
+        if getattr(config, "PENALTY_WALL_PIN", 0.0) > 0.0:
+            if p_pos[1] < -0.16 and self.in_contact:
+                reward -= config.PENALTY_WALL_PIN
 
         # 3. ボールが自陣にある時の放置ペナルティ (自陣奥ほど強い)
         if p_pos[1] < 0.0:
