@@ -16,3 +16,4 @@
 | [exp10_breakthrough](./exp10_breakthrough/README.md) | **物理入球判定修正 & 壁反発強化 & exp08継ぎ足し学習** | 2.0% | 0.0% | 0.24 | 94.0% | [動画](./exp10_breakthrough/videos/vs_heuristic.mp4) |
 | [exp11_rally_clear_punish](./exp11_rally_clear_punish/README.md) | **自陣放置ペナルティ(-5.0) & クリア報酬(+5.0) & exp10継ぎ足し学習** | 2.0% | 2.0% | 0.64 | 88.0% | [動画](./exp11_rally_clear_punish/videos/vs_heuristic.mp4) |
 | [exp12_striker_dominance_3M](./exp12_striker_dominance_3M/README.md) | **改良Heuristicスパーリング & 強打ショット(+5.0) & コーナー判定適正化 × 300万歩継ぎ足し** | 6.0% | 8.0% | 0.80 | 82.0% | [動画](./exp12_striker_dominance_3M/videos/vs_heuristic.mp4) |
+| [exp13_pursuit_relentless_3M](./exp13_pursuit_relentless_3M/README.md) | **ルーズボール追撃ペナルティ & 非線形接近ポテンシャル & exp12継ぎ足し300万歩** | 6.0% | 8.0% | 0.60 | 82.0% | [動画](./exp13_pursuit_relentless_3M/videos/vs_heuristic.mp4) |
