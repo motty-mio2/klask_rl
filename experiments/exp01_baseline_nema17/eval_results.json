@@ -1,0 +1,28 @@
+{
+  "train_time_sec": 264.0,
+  "vs_heuristic": {
+    "n_episodes": 50,
+    "win_rate": 2.0,
+    "loss_rate": 2.0,
+    "timeout_rate": 96.0,
+    "outcomes": {
+      "win_goal": 1,
+      "lose_goal": 1,
+      "timeout": 48
+    },
+    "mean_hits": 0.12,
+    "mean_return": -0.9
+  },
+  "vs_selfplay": {
+    "n_episodes": 30,
+    "win_rate": 3.3,
+    "loss_rate": 0.0,
+    "timeout_rate": 96.7,
+    "outcomes": {
+      "win_goal": 1,
+      "timeout": 29
+    },
+    "mean_hits": 0.07,
+    "mean_return": -0.45
+  }
+}

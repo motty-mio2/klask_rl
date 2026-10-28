@@ -1,0 +1,15 @@
+{
+  "exp_id": "exp01_baseline_nema17",
+  "title": "NEMA17 ベースライン (初期モデル)",
+  "description": "NEMA17+TMC2209 スペック (速度0.4m/s, 加速度2.5m/s^2), 報酬±10ゼロサム, ポテンシャルシェーピング導入",
+  "date": "2026-10-28T01:18:00",
+  "timesteps": 1000000,
+  "param_overrides": {},
+  "motor_max_vel": 0.4,
+  "motor_max_accel": 2.5,
+  "ent_coef": 0.005,
+  "reward_hit": 2.0,
+  "shaping_approach": 0.5,
+  "shaping_progress": 1.0,
+  "penalty_time": 0.002
+}

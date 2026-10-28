@@ -1,0 +1,24 @@
+{
+  "exp_id": "exp09_finetune_goal_surge",
+  "title": "exp08継ぎ足し継続学習 & ゴール報酬特大(+30.0)決定力強化",
+  "description": "exp08の基礎フィジカル(サーブレシーブ・ラリー力)を維持したまま、ゴール報酬を+30.0に3倍化し、相手ゴール前詰めポテンシャルを追加してシュート決定力を特訓",
+  "date": "2026-10-28T12:18:42.822342",
+  "timesteps": 2000000,
+  "param_overrides": {
+    "REWARD_GOAL": 30.0,
+    "REWARD_CONCEDE": -30.0,
+    "REWARD_HIT": 3.0,
+    "REWARD_HIT_MAX": 3.0,
+    "ENT_COEF": 0.01,
+    "OPPONENT_PROB_HEURISTIC": 0.3,
+    "OPPONENT_PROB_LATEST": 0.5,
+    "OPPONENT_PROB_PAST": 0.2
+  },
+  "motor_max_vel": 0.4,
+  "motor_max_accel": 2.5,
+  "ent_coef": 0.01,
+  "reward_hit": 3.0,
+  "shaping_approach": 1.0,
+  "shaping_progress": 1.0,
+  "penalty_time": 0.003
+}

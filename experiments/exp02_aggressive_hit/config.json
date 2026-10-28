@@ -1,0 +1,21 @@
+{
+  "exp_id": "exp02_aggressive_hit",
+  "title": "アグレッシブ探索 & ショット報酬強化",
+  "description": "タイムアウト96%のすくみ打開のため、探索エントロピー(0.02)とヒット報酬(5.0)を大幅強化し、接近ポテンシャルとタイムペナルティを倍増",
+  "date": "2026-10-28T01:45:33.942331",
+  "timesteps": 1000000,
+  "param_overrides": {
+    "ENT_COEF": 0.02,
+    "REWARD_HIT": 5.0,
+    "REWARD_HIT_MAX": 5.0,
+    "SHAPING_APPROACH": 1.0,
+    "PENALTY_TIME": 0.005
+  },
+  "motor_max_vel": 0.4,
+  "motor_max_accel": 2.5,
+  "ent_coef": 0.02,
+  "reward_hit": 5.0,
+  "shaping_approach": 1.0,
+  "shaping_progress": 1.0,
+  "penalty_time": 0.005
+}

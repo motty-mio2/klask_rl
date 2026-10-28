@@ -1,0 +1,26 @@
+{
+  "exp_id": "exp08_master_curriculum_3M",
+  "title": "強AIスパーリング(40%) & サーブラリー × 300万ステップ",
+  "description": "強烈なシュートを打つルールベースAIとの対戦比率を40%に高め、ステップ数を300万に拡大して本格的なカウンターとシュート決定力を獲得させる",
+  "date": "2026-10-28T12:01:08.896332",
+  "timesteps": 3000000,
+  "param_overrides": {
+    "ENT_COEF": 0.015,
+    "REWARD_HIT": 6.0,
+    "REWARD_HIT_MAX": 6.0,
+    "SHAPING_APPROACH": 1.2,
+    "SHAPING_PUCK_PROGRESS": 1.2,
+    "PENALTY_TIME": 0.003,
+    "PENALTY_TIMEOUT": 2.0,
+    "OPPONENT_PROB_HEURISTIC": 0.4,
+    "OPPONENT_PROB_LATEST": 0.4,
+    "OPPONENT_PROB_PAST": 0.2
+  },
+  "motor_max_vel": 0.4,
+  "motor_max_accel": 2.5,
+  "ent_coef": 0.015,
+  "reward_hit": 6.0,
+  "shaping_approach": 1.2,
+  "shaping_progress": 1.2,
+  "penalty_time": 0.003
+}

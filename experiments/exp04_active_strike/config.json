@@ -1,0 +1,22 @@
+{
+  "exp_id": "exp04_active_strike",
+  "title": "裏抜け防止ペナルティ & 前方スポーン & 接近シェーピング改善",
+  "description": "ハーフライン張り付き局所解を解消するため、ボールに抜かれた時の守備ペナルティ、打てる位置への初期スポーン(60%)、正の接近ポテンシャルを導入",
+  "date": "2026-10-28T01:57:38.746868",
+  "timesteps": 1000000,
+  "param_overrides": {
+    "ENT_COEF": 0.015,
+    "REWARD_HIT": 4.0,
+    "REWARD_HIT_MAX": 4.0,
+    "SHAPING_APPROACH": 1.0,
+    "SHAPING_PUCK_PROGRESS": 1.0,
+    "PENALTY_TIME": 0.003
+  },
+  "motor_max_vel": 0.4,
+  "motor_max_accel": 2.5,
+  "ent_coef": 0.015,
+  "reward_hit": 4.0,
+  "shaping_approach": 1.0,
+  "shaping_progress": 1.0,
+  "penalty_time": 0.003
+}
