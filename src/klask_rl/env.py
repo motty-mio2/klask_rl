@@ -408,11 +408,15 @@ class KlaskEnv(gym.Env[np.ndarray, np.ndarray]):
             dist_clamped = min(puck_dist, 0.3)
             approach = (1.0 - dist_clamped / 0.3) ** 1.5
 
+            # ボールの背後 (自陣側: s1[1] < puck[1] - 0.015) に回り込んでいる場合は回り込みボーナス
+            # ボールの正面や奥から突っ込まず、背後から前方へ打ち出す姿勢を強力に誘導
+            behind_bonus = 0.5 if s1[1] < puck[1] - 0.015 else 0.0
+
             # ボールの後ろ (自陣側) からゴールを狙っている時はさらにアライメント報酬を付与
             if alignment > 0.0:
-                phi += config.SHAPING_APPROACH * (approach * (1.0 + 0.8 * alignment))
+                phi += config.SHAPING_APPROACH * (approach * (1.0 + 0.8 * alignment)) + behind_bonus
             else:
-                phi += config.SHAPING_APPROACH * (approach * 0.7)
+                phi += config.SHAPING_APPROACH * (approach * 0.7) + behind_bonus
 
         else:
             # 【敵陣ボール時: ETH ディフェンス・シャドウライン】
@@ -527,32 +531,22 @@ class KlaskEnv(gym.Env[np.ndarray, np.ndarray]):
         else:
             self.puck_was_in_corner = now_in_corner
 
-        # 5. ヒット報酬 & 自陣奥・コーナー押し込みペナルティ
+        # 5. ヒット報酬: 接触開始時 (触ることは100%肯定・前へ弾けば大加点)
         if self.hit_cooldown > 0:
             self.hit_cooldown -= 1
         if contact_started and self.hit_cooldown == 0:
             to_goal = self.hole_p2 - p_pos
             to_goal /= np.linalg.norm(to_goal) + 1e-6
             dv = float(np.dot(self.data.qvel[4:6] - puck_vel_before, to_goal))
-            puck_vel_now = self.data.qvel[4:6]
 
-            # 自陣で触った際、自陣奥 (vy < -0.05) へ押し込んでしまった場合はペナルティ
-            if p_pos[1] < 0.0 and puck_vel_now[1] < -0.05 and getattr(config, "PENALTY_PUSH_TO_CORNER", 0.0) > 0.0:
-                reward -= config.PENALTY_PUSH_TO_CORNER
-            else:
-                # 触るだけで +1.5 の基本ボーナス (空振り後のリトライを強力に推奨)
-                # さらにゴール方向への速度増分 dv に応じて加点 (合計最大 config.REWARD_HIT_MAX)
-                base_hit = 1.5
-                extra_hit = min(max(0.0, dv) * config.REWARD_HIT, max(0.0, config.REWARD_HIT_MAX - base_hit))
-                reward += base_hit + extra_hit
+            # 触るだけで無条件 +1.5 の基本ボーナス (触覚恐怖症を完全に払拭)
+            # さらにゴール方向への初速増分 dv に応じて最大 +3.5 加点 (合計最大 5.0)
+            base_hit = 1.5
+            extra_hit = min(max(0.0, dv) * config.REWARD_HIT, max(0.0, config.REWARD_HIT_MAX - base_hit))
+            reward += base_hit + extra_hit
 
             self.hit_cooldown = config.HIT_COOLDOWN_STEPS
             self.num_hits += 1
-
-        # 6. 奥壁での押し付け挟みペナルティ (奥壁 Y < -0.16 でボールを壁に挟み続けて静止させるのを防止)
-        if getattr(config, "PENALTY_WALL_PIN", 0.0) > 0.0:
-            if p_pos[1] < -0.16 and self.in_contact:
-                reward -= config.PENALTY_WALL_PIN
 
         # 3. ボールが自陣にある時の放置ペナルティ (自陣奥ほど強い)
         if p_pos[1] < 0.0:

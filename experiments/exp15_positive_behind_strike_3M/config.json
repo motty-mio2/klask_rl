@@ -1,0 +1,30 @@
+{
+  "exp_id": "exp15_positive_behind_strike_3M",
+  "title": "接触恐怖症の完全払拭 & ボール背後回り込みポジティブ誘導 × 300万歩",
+  "description": "exp14の接触時ペナルティによる触覚恐怖症(ボール回避)を完全撤廃。触るだけで無条件加点(+1.5)、背後回り込みポテンシャル(+0.5)、コーナー脱出ボーナス(+4.0)で、ボールを怖がらずに背後から前へ叩き出す積極性を完全復活。exp13から300万歩ファインチューニング。",
+  "date": "2026-10-28T16:13:16.273277",
+  "timesteps": 3000000,
+  "param_overrides": {
+    "REWARD_GOAL": 30.0,
+    "REWARD_CONCEDE": -30.0,
+    "REWARD_HIT": 5.0,
+    "REWARD_HIT_MAX": 5.0,
+    "REWARD_CLEAR": 5.0,
+    "PENALTY_STALLED_OWN": 5.0,
+    "SHAPING_APPROACH": 2.5,
+    "CURRICULUM_CORNER_DRILL": true,
+    "CORNER_DRILL_PROB": 0.35,
+    "REWARD_CORNER_ESCAPE": 4.0,
+    "ENT_COEF": 0.015,
+    "OPPONENT_PROB_HEURISTIC": 0.35,
+    "OPPONENT_PROB_LATEST": 0.45,
+    "OPPONENT_PROB_PAST": 0.2
+  },
+  "motor_max_vel": 0.4,
+  "motor_max_accel": 2.5,
+  "ent_coef": 0.015,
+  "reward_hit": 5.0,
+  "shaping_approach": 2.5,
+  "shaping_progress": 1.0,
+  "penalty_time": 0.003
+}
