@@ -18,3 +18,4 @@
 | [exp12_striker_dominance_3M](./exp12_striker_dominance_3M/README.md) | **改良Heuristicスパーリング & 強打ショット(+5.0) & コーナー判定適正化 × 300万歩継ぎ足し** | 6.0% | 8.0% | 0.80 | 82.0% | [動画](./exp12_striker_dominance_3M/videos/vs_heuristic.mp4) |
 | [exp13_pursuit_relentless_3M](./exp13_pursuit_relentless_3M/README.md) | **ルーズボール追撃ペナルティ & 非線形接近ポテンシャル & exp12継ぎ足し300万歩** | 6.0% | 8.0% | 0.60 | 82.0% | [動画](./exp13_pursuit_relentless_3M/videos/vs_heuristic.mp4) |
 | [exp14_corner_escape_curriculum_3M](./exp14_corner_escape_curriculum_3M/README.md) | **コーナー脱出単体カリキュラム & 奥壁押し込みペナルティ & exp13継ぎ足し300万歩** | 4.0% | 2.0% | 0.76 | 84.0% | [動画](./exp14_corner_escape_curriculum_3M/videos/vs_heuristic.mp4) |
+| [exp15_positive_behind_strike_3M](./exp15_positive_behind_strike_3M/README.md) | **接触恐怖症の完全払拭 & ボール背後回り込みポジティブ誘導 × 300万歩** | 2.0% | 2.0% | 0.82 | 92.0% | [動画](./exp15_positive_behind_strike_3M/videos/vs_heuristic.mp4) |
