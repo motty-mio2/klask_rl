@@ -61,6 +61,8 @@ class KlaskEnv(gym.Env[np.ndarray, np.ndarray]):
 
         self.range_x = np.array([-0.1511, 0.1511])
         self.range_y = np.array([-0.0976, 0.0976])
+        self.min_striker_pos = np.array([self.range_x[0], self.range_y[0]], dtype=np.float64)
+        self.max_striker_pos = np.array([self.range_x[1], self.range_y[1]], dtype=np.float64)
         # 修正: XMLの実際の座標 (pos="0 +/-0.174 0.001") に合わせる
         self.hole_p1 = np.array([0, -0.174])
         self.hole_p2 = np.array([0, 0.174])
@@ -428,17 +430,21 @@ class KlaskEnv(gym.Env[np.ndarray, np.ndarray]):
                 phi += config.SHAPING_APPROACH * (approach * 0.7) + behind_bonus
 
         else:
-            # 【敵陣ボール時: ETH ディフェンス・シャドウライン】
-            # 相手がシュートを狙ってくるため、自ゴールとパックを結ぶ直線上に位置取ってブロックする
+            # 【敵陣ボール時: ホームポジション・リトリート & ディフェンス・シャドウライン】
+            # 打った後にその場に止まるのを防ぎ、自陣ホームポジション (Y ≈ -0.09) へサッと後退して構える
             puck_to_own_goal = self.hole_p1 - puck
             own_line_dist = float(np.linalg.norm(puck_to_own_goal)) + 1e-6
             dir_line = puck_to_own_goal / own_line_dist
 
-            # 自ゴールから理想的なキーパー位置 (ゴールから前方 5cm 〜 8cm)
-            ideal_def_pos = self.hole_p1 - dir_line * 0.06
+            # 自ゴール (0, -0.174) から前方 8.5cm (Y ≈ -0.089)。穴から十分離れて安全かつ広角にシュートコースをブロック
+            ideal_def_pos = self.hole_p1 - dir_line * 0.085
+            ideal_def_pos[0] = np.clip(ideal_def_pos[0], -0.10, 0.10)
+            ideal_def_pos[1] = np.clip(ideal_def_pos[1], -0.11, -0.07)
+
             def_dist = float(np.linalg.norm(s1 - ideal_def_pos))
             def_score = max(0.0, 1.0 - def_dist / 0.15)
-            phi += 0.5 * def_score
+            # 引力を 2.5 に強化 (自陣アタックと同等の力で即座にホームへ引き戻す)
+            phi += getattr(config, "SHAPING_DEFENSE", 2.5) * def_score
 
         return float(phi)
 
@@ -463,11 +469,11 @@ class KlaskEnv(gym.Env[np.ndarray, np.ndarray]):
             # 相対速度・変位モード: action in [-1, 1] で指令位置を更新
             max_d = getattr(config, "MAX_STEP_DELTA", 0.01333)
             delta_p1 = eff_action_p1 * max_d
-            self.ref_p1 = np.clip(self.ref_p1 + delta_p1, self.range_x, self.range_y)
+            self.ref_p1 = np.clip(self.ref_p1 + delta_p1, self.min_striker_pos, self.max_striker_pos)
 
             # P2は座標反転して制御 (P2から見て前進 = 盤面マイナス方向)
             delta_p2 = -eff_action_p2 * max_d
-            self.ref_p2 = np.clip(self.ref_p2 + delta_p2, self.range_x, self.range_y)
+            self.ref_p2 = np.clip(self.ref_p2 + delta_p2, self.min_striker_pos, self.max_striker_pos)
 
             refs = [self.ref_p1[0], self.ref_p1[1], self.ref_p2[0], self.ref_p2[1]]
         else:
@@ -529,6 +535,10 @@ class KlaskEnv(gym.Env[np.ndarray, np.ndarray]):
         d_puck_s1 = float(np.linalg.norm(s1_pos - p_pos))
         if -0.12 <= p_pos[1] < 0.0 and s1_pos[1] > p_pos[1] and d_puck_s1 > 0.08:
             reward -= 0.03 * float((s1_pos[1] - p_pos[1]) / 0.1)
+
+        # 敵陣ボール時の前線居座り・棒立ちペナルティ (打った後にホームへ戻らずハーフラインに居座るのを防止)
+        if p_pos[1] > 0.03 and s1_pos[1] > -0.04:
+            reward -= 0.015 * float((s1_pos[1] - (-0.04)) / 0.04)
 
         # 2. 自陣ルーズボール追撃ペナルティ:
         # 自陣にボールがあり、ボール速度が遅い (v < 0.15m/s) のにボールから離れている場合は毎ステップペナルティ (フラフラ見ているのを根絶)

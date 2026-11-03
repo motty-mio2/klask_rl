@@ -101,7 +101,7 @@ def record_experiment(
         model_path=model_path,
         opponent_type="heuristic",
         n_episodes=50,
-        save_video_episodes=3,
+        save_video_episodes=8,
         video_output="vs_heuristic.mp4",
     )
     # 生成動画を exp_videos_dir に移動
@@ -112,7 +112,7 @@ def record_experiment(
         model_path=model_path,
         opponent_type="self",
         n_episodes=30,
-        save_video_episodes=2,
+        save_video_episodes=8,
         video_output="selfplay.mp4",
     )
     if Path("videos/selfplay.mp4").exists():
