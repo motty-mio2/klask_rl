@@ -336,14 +336,23 @@ class KlaskEnv(gym.Env[np.ndarray, np.ndarray]):
         mujoco.mj_forward(self.model, self.data)
         self.prev_action = np.zeros(2)
 
+        # 指令位置 (ref) の初期化: 初期物理位置に合わせる
+        self.ref_p1 = self.data.qpos[0:2].copy()
+        self.ref_p2 = self.data.qpos[2:4].copy()
+
         # モータフィルタのリセット・指令位置も初期物理位置に揃えておく
         for i, f in enumerate(self.motor_filters):
             f.reset(float(self.data.qpos[i]))
             self.data.ctrl[i] = self.data.qpos[i]
 
-        # 遅延バッファの初期化 (初期位置を指す行動で埋める)
-        init_a1 = self._ref_to_action(self.data.qpos[0:2])
-        init_a2 = self._ref_to_action(-self.data.qpos[2:4])
+        # 遅延バッファの初期化 (deltaモードなら速度0、絶対位置モードなら初期位置)
+        if getattr(config, "ACTION_MODE", "absolute") == "delta":
+            init_a1 = np.zeros(2, dtype=np.float64)
+            init_a2 = np.zeros(2, dtype=np.float64)
+        else:
+            init_a1 = self._ref_to_action(self.data.qpos[0:2])
+            init_a2 = self._ref_to_action(-self.data.qpos[2:4])
+
         self.action_buffer_p1.clear()
         self.action_buffer_p2.clear()
         for _ in range(self.action_buffer_p1.maxlen or 1):
@@ -441,18 +450,31 @@ class KlaskEnv(gym.Env[np.ndarray, np.ndarray]):
         # アクションを遅延バッファに保存し、遅延されたアクションを取得
         self.action_buffer_p1.append(action.copy())
         eff_action_p1 = self._noisy(self.action_buffer_p1[-1 - self.latency_steps_p1])
-        ref_p1 = self._action_to_ref(eff_action_p1)
 
-        # 相手アクション（P2目標位置）
+        # 相手アクション（P2目標位置・速度）
         if self.opponent_policy is not None:
             act_p2, _ = self.opponent_policy.predict(self._get_obs_p2(), deterministic=True)
             self.action_buffer_p2.append(np.clip(np.asarray(act_p2, dtype=np.float64), -1.0, 1.0))
         else:
             self.action_buffer_p2.append(self.action_buffer_p2[-1].copy())
         eff_action_p2 = self._noisy(self.action_buffer_p2[-1 - self.latency_steps_p2])
-        # P2は座標反転されて入力され、出力も反転して制御されるため `-` を掛ける
-        ref_p2 = -self._action_to_ref(eff_action_p2)
-        refs = [ref_p1[0], ref_p1[1], ref_p2[0], ref_p2[1]]
+
+        if getattr(config, "ACTION_MODE", "absolute") == "delta":
+            # 相対速度・変位モード: action in [-1, 1] で指令位置を更新
+            max_d = getattr(config, "MAX_STEP_DELTA", 0.01333)
+            delta_p1 = eff_action_p1 * max_d
+            self.ref_p1 = np.clip(self.ref_p1 + delta_p1, self.range_x, self.range_y)
+
+            # P2は座標反転して制御 (P2から見て前進 = 盤面マイナス方向)
+            delta_p2 = -eff_action_p2 * max_d
+            self.ref_p2 = np.clip(self.ref_p2 + delta_p2, self.range_x, self.range_y)
+
+            refs = [self.ref_p1[0], self.ref_p1[1], self.ref_p2[0], self.ref_p2[1]]
+        else:
+            # 旧・絶対位置モード
+            ref_p1 = self._action_to_ref(eff_action_p1)
+            ref_p2 = -self._action_to_ref(eff_action_p2)
+            refs = [ref_p1[0], ref_p1[1], ref_p2[0], ref_p2[1]]
 
         state_before = self._true_state()
         puck_vel_before = self.data.qvel[4:6].copy()

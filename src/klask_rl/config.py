@@ -19,6 +19,12 @@ MUJOCO_SUBSTEPS = 16
 MOTOR_MAX_VELOCITY = 0.4  # 400 mm/s
 MOTOR_MAX_ACCEL = 2.5     # 2500 mm/s^2
 
+# 行動空間モード: "delta" (相対変位・速度制御) または "absolute" (絶対位置制御)
+# "delta" では action in [-1, 1] が 1ステップ (1/30s) あたりの目標移動速度ベクトル [vx, vy] を指示します。
+# これにより action=[0,0] でその場にピタッと静止待機でき、壁への張り付き飽和を構造的に根絶します。
+ACTION_MODE = "delta"
+MAX_STEP_DELTA = MOTOR_MAX_VELOCITY / INFERENCE_HZ  # 1ステップあたりの最大変位量 (約 0.0133m)
+
 # 過去の履歴を何枚残すか (現在含むフレームスタック数)
 # 速度 (1階差分) と加速度 (2階差分) を捉えるためには、現在 + 過去2フレーム = 計3フレーム が適切です。
 NUM_HISTORY_FRAMES = 3
@@ -142,8 +148,8 @@ N_EPOCHS = 10
 GAMMA = 0.99
 GAE_LAMBDA = 0.95
 NET_ARCH = [256, 256]
-# 探索を促して「すくみ」から脱出させるためのエントロピー係数
-ENT_COEF = 0.02
+# 探索を促しつつ、標準偏差の暴走 (Log-std explosion) を防ぐ適正なエントロピー係数
+ENT_COEF = 0.005
 
 # ==========================================
 # セルフプレイ設定

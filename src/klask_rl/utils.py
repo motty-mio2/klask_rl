@@ -144,10 +144,17 @@ class AggressiveHeuristicPolicy:
         target[0] = np.clip(target[0], -self.RANGE_X, self.RANGE_X)
         target[1] = np.clip(target[1], self.STRIKER_Y0 - self.RANGE_Y, min(-0.01, self.STRIKER_Y0 + self.RANGE_Y))
 
-        action = np.array(
-            [target[0] / self.RANGE_X, (target[1] - self.STRIKER_Y0) / self.RANGE_Y],
-            dtype=np.float32,
-        )
+        if getattr(config, "ACTION_MODE", "absolute") == "delta":
+            # 相対速度・変位モード: target へ向かう速度指令を出力 (目標位置に到達したら 0 で静止)
+            diff = target - striker
+            max_d = getattr(config, "MAX_STEP_DELTA", 0.01333)
+            action = np.clip(diff / max_d, -1.0, 1.0).astype(np.float32)
+        else:
+            # 旧・絶対位置モード
+            action = np.array(
+                [target[0] / self.RANGE_X, (target[1] - self.STRIKER_Y0) / self.RANGE_Y],
+                dtype=np.float32,
+            )
         return np.clip(action, -1.0, 1.0), None
 
 
