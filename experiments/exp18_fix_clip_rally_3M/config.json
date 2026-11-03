@@ -1,0 +1,27 @@
+{
+  "exp_id": "exp18_fix_clip_rally_3M",
+  "title": "アクションクリップ修正による全域可動化 & ゼロからのクリーン相対速度制御学習",
+  "description": "delta action の clip バグ (range_x/range_y が混同され左端・ハーフラインに固定されていた問題) を完全修正。ストライカーが盤面全域を自由に動ける正常な環境下で、ゼロからクリーンに300万歩学習。打球後のリトリート守備誘導 (SHAPING_DEFENSE=2.5) と前線居座り防止ペナルティも正常に機能させ、真のラリーと守備体勢を確立する。",
+  "date": "2026-11-03T22:30:35.012387",
+  "timesteps": 3000000,
+  "param_overrides": {
+    "ACTION_MODE": "delta",
+    "ENT_COEF": 0.005,
+    "SHAPING_DEFENSE": 2.5,
+    "SHAPING_APPROACH": 2.5,
+    "REWARD_GOAL": 30.0,
+    "REWARD_CONCEDE": -30.0,
+    "REWARD_CLEAR": 5.0,
+    "PENALTY_STALLED_OWN": 5.0,
+    "OPPONENT_PROB_HEURISTIC": 0.35,
+    "OPPONENT_PROB_LATEST": 0.45,
+    "OPPONENT_PROB_PAST": 0.2
+  },
+  "motor_max_vel": 0.4,
+  "motor_max_accel": 2.5,
+  "ent_coef": 0.005,
+  "reward_hit": 3.0,
+  "shaping_approach": 2.5,
+  "shaping_progress": 1.0,
+  "penalty_time": 0.003
+}
