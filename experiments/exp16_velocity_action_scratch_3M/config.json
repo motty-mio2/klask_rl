@@ -1,0 +1,26 @@
+{
+  "exp_id": "exp16_velocity_action_scratch_3M",
+  "title": "相対変位・速度制御(Delta Action)への刷新 & ゼロからのクリーン学習(300万歩)",
+  "description": "絶対位置指令によるポリシー飽和(±120発散 & 壁張り付き)を根本治療するため、行動空間を1ステップあたりの目標移動ベクトル[vx, vy]へ刷新。action=[0,0]でその場待機を可能にし、std暴走を防ぐためent_coef=0.005にて正常な初期化からクリーンに300万歩学習。",
+  "date": "2026-11-03T20:01:17.425105",
+  "timesteps": 3000000,
+  "param_overrides": {
+    "ACTION_MODE": "delta",
+    "ENT_COEF": 0.005,
+    "REWARD_GOAL": 30.0,
+    "REWARD_CONCEDE": -30.0,
+    "REWARD_CLEAR": 5.0,
+    "PENALTY_STALLED_OWN": 5.0,
+    "SHAPING_APPROACH": 2.5,
+    "OPPONENT_PROB_HEURISTIC": 0.35,
+    "OPPONENT_PROB_LATEST": 0.45,
+    "OPPONENT_PROB_PAST": 0.2
+  },
+  "motor_max_vel": 0.4,
+  "motor_max_accel": 2.5,
+  "ent_coef": 0.005,
+  "reward_hit": 3.0,
+  "shaping_approach": 2.5,
+  "shaping_progress": 1.0,
+  "penalty_time": 0.003
+}

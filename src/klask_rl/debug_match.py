@@ -7,7 +7,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from env import KlaskEnv, STRIKER_Y_OFFSET
 import config
 
-model_path = "experiments/exp14_corner_escape_curriculum_3M/models/klask_ppo_model.zip"
+model_path = "experiments/exp15_positive_behind_strike_3M/models/klask_ppo_model.zip"
 model = PPO.load(model_path, device="cpu")
 
 env = KlaskEnv(domain_randomization=False)
