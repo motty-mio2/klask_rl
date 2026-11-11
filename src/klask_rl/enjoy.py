@@ -7,9 +7,9 @@ from typing import Any
 import glfw  # type: ignore
 import mujoco  # type: ignore
 import numpy as np
-from env import KlaskEnv
+from klask_rl.env import KlaskEnv
 from stable_baselines3 import PPO
-from utils import get_device
+from klask_rl.utils import get_device
 
 # マウス操作用のグローバル変数
 button_left = False
@@ -31,15 +31,18 @@ def main() -> None:
 
     env = KlaskEnv()
     model_path = args.model
-
-    if not os.path.exists(model_path + ".zip"):
-        print(f"Error: Model not found at '{model_path}.zip'.")
+    if not model_path.endswith(".zip") and os.path.exists(model_path + ".zip"):
+        model_file = model_path + ".zip"
+    elif os.path.exists(model_path):
+        model_file = model_path
+    else:
+        print(f"Error: Model not found at '{model_path}' or '{model_path}.zip'.")
         return
 
     device = get_device()
     print(f"Using device: {device}")
-    print(f"Loading model: {model_path}")
-    model = PPO.load(model_path, device=device)
+    print(f"Loading model: {model_file}")
+    model = PPO.load(model_file, device=device)
     env.opponent_policy = model
 
     if not glfw.init():

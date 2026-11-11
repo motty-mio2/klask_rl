@@ -1,161 +1,116 @@
 # Configuration file for Klask RL Environment
-
-# カメラの都合による推論周期 (Hz)
-INFERENCE_HZ = 30.0
-
-# 1回の推論（環境の1ステップ）あたりの MuJoCo 物理演算サブステップ数。
-# 物理演算を安定させるために、通常 0.001s 〜 0.003s 程度のタイムステップが推奨されます。
-# 30Hz (1ステップ 0.03333...秒) を正確に表現するため、
-# シミュレータの物理タイムステップは `(1.0 / INFERENCE_HZ) / MUJOCO_SUBSTEPS` に自動設定されます。
-# 例: 16サブステップに設定すると、1つの物理タイムステップは約 0.002083 秒となり、物理的にも非常に安定します。
-MUJOCO_SUBSTEPS = 16
-
-# モータスペック (3Dプリンタ用 NEMA17 + TMC2209 CoreXY)
-# 1回転 = 200ステップ (1.8°), 16マイクロステップ補間
-# GT2 20歯プーリ (ピッチ2mm -> 1回転40mm = 0.04m)
-# TMC2209 + NEMA17 で安定動作する実用スペック:
-#   最高速度: 0.4 m/s (400 mm/s)
-#   最高加速度: 2.5 m/s^2 (2500 mm/s^2)
-MOTOR_MAX_VELOCITY = 0.4  # 400 mm/s
-MOTOR_MAX_ACCEL = 2.5     # 2500 mm/s^2
-
-# 行動空間モード: "delta" (相対変位・速度制御) または "absolute" (絶対位置制御)
-# "delta" では action in [-1, 1] が 1ステップ (1/30s) あたりの目標移動速度ベクトル [vx, vy] を指示します。
-# これにより action=[0,0] でその場にピタッと静止待機でき、壁への張り付き飽和を構造的に根絶します。
-ACTION_MODE = "delta"
-MAX_STEP_DELTA = MOTOR_MAX_VELOCITY / INFERENCE_HZ  # 1ステップあたりの最大変位量 (約 0.0133m)
-
-# 過去の履歴を何枚残すか (現在含むフレームスタック数)
-# 速度 (1階差分) と加速度 (2階差分) を捉えるためには、現在 + 過去2フレーム = 計3フレーム が適切です。
-NUM_HISTORY_FRAMES = 3
-
-# エピソードの制限時間 (秒)
-EPISODE_TIME_LIMIT = 15.0
-
-# 観測に含める速度の正規化係数 (m/s)。観測値 = 速度 / OBS_VEL_SCALE
-OBS_VEL_SCALE = 1.0
+# 実機スペック同期版: 制御 30Hz / ビジョン 60fps 速度推定 / CoreXY NEMA17 モータ
 
 # ==========================================
-# ドメインランダマイゼーション (Domain Randomization)
+# 物理シミュレーション & 制御周期 (実機現行スペック)
 # ==========================================
-ENABLE_DR = True  # ドメインランダマイゼーションを有効にするか
+INFERENCE_HZ = 30.0            # 制御・推論周期 30Hz (33.33ms)
+CAMERA_HZ = 60.0               # カメラビジョン周期 60fps (16.67ms)
+CAMERA_FRAME_DT = 1.0 / CAMERA_HZ
 
-# 各物理パラメータのランダマイズ範囲 (最小値, Max値)
-DR_PUCK_FRICTION = (0.02, 0.10)     # パックの滑り摩擦係数 (デフォルト: 0.05)
-DR_PUCK_ROLL_FRICTION = (0.00005, 0.0004)  # パックの転がり摩擦 [m] (デフォルト: 0.0002)
-DR_PUCK_DAMPING = (0.0, 0.003)      # パック並進の粘性抵抗 [N·s/m] (空気抵抗・盤面の凹凸)
-DR_STRIKER_FRICTION = (0.05, 0.20)   # ストライカーの摩擦係数 (デフォルト: 0.1)
-DR_PUCK_MASS = (0.003, 0.008)       # パックの質量 kg (デフォルト: 0.005)
-DR_STRIKER_MASS = (0.08, 0.12)      # ストライカーの質量 kg (デフォルト: 0.1)
-
-# 反発係数 (MuJoCo solref の減衰比)。小さいほどよく跳ねる (デフォルト: 1.0)
-DR_RESTITUTION_DAMPRATIO = (0.2, 1.0)
-
-# ストライカー追従系 (ボード下の駆動磁石との結合の硬さ・粘性)
-DR_STRIKER_KP = (600.0, 1500.0)     # 位置アクチュエータゲイン (デフォルト: 1000)
-DR_STRIKER_DAMPING = (30.0, 70.0)   # スライドジョイントの粘性 (デフォルト: 50)
-
-# 盤面の傾き (度)。水平でない台の再現 (各軸 ±値 の一様分布)
-DR_TABLE_TILT_DEG = 0.5
-
-# モータ制限のランダマイズ範囲 (最高速度, 最高加速度)。軸ごと・プレイヤーごとに独立に抽選
-DR_MOTOR_MAX_VELOCITY = (0.30, 0.50) # モータ最高速度 m/s (デフォルト: 0.4)
-DR_MOTOR_MAX_ACCEL = (1.8, 3.2)      # モータ最高加速度 m/s^2 (デフォルト: 2.5)
-
-# 制御入力遅延のランダマイズ範囲 (最小ステップ数, 最大ステップ数)
-# 30Hz時、1ステップ = 33.3ms。 (0, 2) の場合、各エピソードで 0ms、33.3ms、66.6ms のいずれかの遅延が設定されます
-DR_CONTROL_LATENCY = (0, 2)
-
-# カメラ (観測) 側の遅延ステップ数 (最小, 最大)
-DR_OBS_LATENCY = (0, 1)
-# 観測位置ノイズの標準偏差 [m] の範囲 (エピソードごとに抽選)
-DR_OBS_NOISE_STD = (0.0, 0.003)
-# カメラのフレーム欠落確率 (前フレームの値がそのまま返る)
-DR_OBS_DROP_PROB = 0.03
-# 行動 (目標位置) に加えるノイズの標準偏差 (正規化行動空間 [-1,1] 上)
-DR_ACTION_NOISE_STD = (0.0, 0.03)
+# 物理シミュレータのサブステップ数 (タイムステップ 約 0.001s = 1ms を維持)
+PHYSICS_DT = 0.001
+MUJOCO_SUBSTEPS = int(round((1.0 / INFERENCE_HZ) / PHYSICS_DT))  # 33 サブステップ
 
 # ==========================================
-# 初期配置 (リセット) 設定
+# モータスペック (現行実機 CoreXY NEMA17 + TMC2209)
 # ==========================================
-# パックに初速を与える確率と最大初速 [m/s]
-RESET_PUCK_VEL_PROB = 0.5
-RESET_PUCK_MAX_VEL = 0.6
-# ストライカーの初期位置をランダムにするか
-RESET_RANDOM_STRIKER = True
+MOTOR_MAX_VELOCITY = 0.4       # [m/s] 最大速度 (400 mm/s)
+MOTOR_MAX_ACCEL = 3.0          # [m/s^2] 最大加速度 (脱調防止・実用安全スペック 3000 mm/s^2)
+COLLISION_AVOIDANCE_DECEL_DIST = 0.09  # [m] 減速開始距離
+COLLISION_AVOIDANCE_MIN_CLEARANCE = 0.0075 * 1.8  # [m] 最小マージン
 
-# ==========================================
-# チェックポイント保存設定
-# ==========================================
-SAVE_CHECKPOINT_STEPS = 100000  # 何環境ステップ (全並列環境の合計) ごとにモデルのチェックポイントを保存するか
+# 1制御ステップあたりの最大移動量 (約 13.3 mm)
+MAX_STEP_DELTA = MOTOR_MAX_VELOCITY / INFERENCE_HZ
 
 # ==========================================
-# 報酬・ペナルティ調整設定
+# 幾何パラメータ (ETH klask_params / 実機テーブル)
 # ==========================================
-# ゴール得点を最大至高の目標 (+30.0) に設定し、シュート決定力を覚醒させる
-REWARD_GOAL = 30.0          # 相手ゴールにパックを入れた (最大ボーナス)
-REWARD_CONCEDE = -30.0      # 自ゴールにパックが入った (最大失点ペナルティ)
-REWARD_OWN_KLASK = -15.0    # 自ストライカーが自ゴールに落ちた (自滅)
-REWARD_OPP_KLASK = 15.0     # 相手ストライカーが相手ゴールに落ちた
+JOINT_X_LIMIT = (-0.1511, 0.1511)
+JOINT_Y1_LIMIT = (-0.0976, 0.0976)   # player: 盤面 y: -0.2026 ~ -0.0074
+JOINT_Y2_LIMIT = (-0.0976, 0.0976)   # opponent: 盤面 y: +0.0074 ~ +0.2026
+STRIKER_Y_OFFSET = 0.105
 
-# ヒット報酬: 接触開始時に「相手ゴール方向へのパック速度の増分 [m/s]」× 係数 (上限あり)
-# 単に触るだけ・壁際でこするだけでは報酬が出ず、ゴールへ向けて弾いた時だけ報酬が出ます。
-REWARD_HIT = 3.0
-REWARD_HIT_MAX = 3.0
-HIT_COOLDOWN_STEPS = 4      # 連続ヒット報酬を防ぐクールダウン (ステップ)
-REWARD_CLEAR = 5.0          # 自陣から相手陣地へパックを打ち返した (クリア) ボーナス
-PENALTY_STALLED_OWN = 5.0   # 自陣でパックを放置して静止 (stalled) させた場合の放棄ペナルティ
-# ポテンシャルベースのシェーピング (最適方策を変えない形: r += γΦ(s') - Φ(s))
-SHAPING_PUCK_PROGRESS = 1.0  # Φ = 係数 × (パックY / 0.21)  … パックを相手側へ運ぶほど高い
-SHAPING_APPROACH = 2.5       # 空振り後の再アタック・追撃を強力に誘導する接近ポテンシャル係数
-SHAPING_DEFENSE = 2.5        # 敵陣ボール時に自陣ホームポジション (Y ≈ -0.09) へ即座に戻るリトリート引力係数
+PLAYER_GOAL = (0.0, -0.174, 0.0)
+OPPONENT_GOAL = (0.0, 0.174, 0.0)
+HOLE_RADIUS = 0.018
+PEG_RADIUS = 0.0075
+PUCK_RADIUS = 0.0075
+BALL_MASS = 0.0017             # 1.7g
+MAX_BALL_VEL = 5.0             # [m/s]
 
-# ボールが自陣 (y < 0) にある時のステップあたりペナルティ係数
-# 正規化された深さ (0〜1) に比例 (例: 0.01 のとき、自陣最奥で毎ステップ -0.01)
-PENALTY_PUCK_IN_OWN_HALF = 0.01
-
-# 自ゴール周辺にストライカーがいる時のペナルティ (自滅防止のソフト制約)
-PENALTY_NEAR_OWN_HOLE = 0.05
-NEAR_OWN_HOLE_RADIUS = 0.035  # [m]
-
-# コーナー脱出カリキュラム設定 (角押し込み・壁挟み癖の撲滅ドリル)
-CURRICULUM_CORNER_DRILL = False # 有効にすると自陣コーナー・壁際スタック局面を集中的にスポーン
-CORNER_DRILL_PROB = 0.40       # ドリル有効時、コーナー配置から開始する確率 (40%)
-REWARD_CORNER_ESCAPE = 4.0     # コーナーから中央・前方へボールを救出・脱出させたボーナス (ポジティブ誘導)
-# ※接触時のペナルティ (PENALTY_PUSH_TO_CORNER) は触覚恐怖症 (ボール回避) を招くため完全廃止
-
-# 毎ステップのタイムペナルティ
-PENALTY_TIME = 0.003
-# タイムアウト (引き分け・膠着) 終了時のペナルティ (逃げ切り・お見合い防止)
-PENALTY_TIMEOUT = 2.0
-# 行動の急変ペナルティ係数 (振動抑制・磁気剥がれ防止)
-PENALTY_ACTION_SMOOTH = 0.003
+# エピソード制限時間 (秒) (30Hz x 5.0s = 150 steps)
+EPISODE_TIME_LIMIT = 5.0
+MAX_EPISODE_STEPS = int(EPISODE_TIME_LIMIT * INFERENCE_HZ)
 
 # ==========================================
-# 並列学習設定
+# リセット設定 (初期配置)
 # ==========================================
-# 同時に走らせる環境の数 (SubprocVecEnvによる並列数)
-# CPUの余力に合わせて調整可能です
-NUM_ENVS = 8
+BALL_RESET_X = (-0.15, 0.15)
+BALL_RESET_Y = (-0.10, 0.10)
+PEG1_RESET_X = (-0.10, 0.10)
+PEG1_RESET_Y = (-0.035, 0.075) # 盤面 y: -0.140 ~ -0.030
+PEG2_RESET_X = (-0.10, 0.10)
+PEG2_RESET_Y = (-0.075, 0.035) # 盤面 y: +0.030 ~ +0.140
+
+# ==========================================
+# 観測空間 (ETH 20次元相対幾何観測)
+# ==========================================
+OBS_DIM = 20
+
+# 実機ノイズ・ロスト耐性 (相手カメラ座標の揺らぎ・一時的欠落)
+ENABLE_REAL_SENSOR_NOISE = True
+OPPONENT_POS_NOISE_STD = 0.005  # [m] 相手位置のビジョンノイズ (5mm)
+OPPONENT_DROP_PROB = 0.05       # 相手検出の一時的欠落・前フレーム保持確率 (5%)
+
+# ==========================================
+# 報酬設定 (健全なスケール: Value Loss 爆発を完全防止)
+# ==========================================
+# Stage 1: Pretraining (打球・前衛シュート獲得)
+PRETRAIN_PROXIMITY_BALL = 2.0
+PRETRAIN_SHOT_OVER_MIDDLE = 5.0
+PRETRAIN_COLLISION_BALL = 3.0
+PRETRAIN_BALL_SPEED = 1.0
+PRETRAIN_BALL_STATIONARY = -0.05
+PRETRAIN_GOAL_SCORED = 10.0
+PRETRAIN_GOAL_CONCEDED = -5.0
+PRETRAIN_PLAYER_IN_GOAL = -5.0
+PRETRAIN_TIME_PUNISHMENT = -0.01
+PRETRAIN_BALL_IN_OWN_HALF = 0.001
+
+# Stage 2: Self-Play (対戦・ゴール奪取・防衛)
+SELFPLAY_GOAL_SCORED = 15.0
+SELFPLAY_GOAL_CONCEDED = -10.0
+SELFPLAY_PLAYER_IN_GOAL = -10.0
+SELFPLAY_OPPONENT_IN_GOAL = 10.0
+SELFPLAY_DIST_BALL_OPP_GOAL = 2.0
+SELFPLAY_DIST_BALL_OWN_GOAL = -2.0
+SELFPLAY_BALL_STATIONARY = -0.1
+SELFPLAY_COLLISION_BALL = 1.5
+SELFPLAY_CLOSE_TO_BOUNDARIES = -0.05
+SELFPLAY_TIME_PUNISHMENT = -0.01
+
+REWARD_DECAY_RATE = 1.0e-7
 
 # ==========================================
 # PPO ハイパーパラメータ
 # ==========================================
-TOTAL_TIMESTEPS = 10_000_000
+NUM_ENVS = 8
 LEARNING_RATE = 3e-4
-N_STEPS = 1024             # 1環境あたりのロールアウト長 (総バッチ = N_STEPS * NUM_ENVS)
-BATCH_SIZE = 512
-N_EPOCHS = 10
 GAMMA = 0.99
 GAE_LAMBDA = 0.95
-NET_ARCH = [256, 256]
-# 探索を促しつつ、標準偏差の暴走 (Log-std explosion) を防ぐ適正なエントロピー係数
-ENT_COEF = 0.005
+NET_ARCH = [256, 128, 64]
+ACTIVATION_FN = "elu"
+ENT_COEF = 0.01
+CLIP_RANGE = 0.2
+N_STEPS = 256
+BATCH_SIZE = 512
+N_EPOCHS = 8
+MAX_GRAD_NORM = 0.4
 
-# ==========================================
-# セルフプレイ設定
-# ==========================================
-OPPONENT_UPDATE_STEPS = 20_000   # 何環境ステップ (全環境合計) ごとに練習相手を更新するか
-OPPONENT_PROB_LATEST = 0.5       # 最新モデル
-OPPONENT_PROB_PAST = 0.3         # 過去のチェックポイント
-OPPONENT_PROB_HEURISTIC = 0.2    # 強力なルールベース相手 (激しいラリーを強制維持)
+OPPONENT_UPDATE_STEPS = 20_000
+OPPONENT_PROB_LATEST = 0.4
+OPPONENT_PROB_PAST = 0.3
+OPPONENT_PROB_HEURISTIC = 0.3
+
+SAVE_CHECKPOINT_STEPS = 100_000

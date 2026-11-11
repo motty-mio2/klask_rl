@@ -5,7 +5,7 @@ from typing import Any
 import mujoco  # type: ignore
 import numpy as np
 
-import config
+from klask_rl import config
 import torch as th
 
 
@@ -110,9 +110,17 @@ class AggressiveHeuristicPolicy:
         self.rng = rng if rng is not None else np.random.default_rng()
 
     def predict(self, obs: np.ndarray, deterministic: bool = True) -> tuple[np.ndarray, None]:
-        puck = np.array([obs[0] * self.X_SCALE, obs[1] * self.Y_SCALE])
-        striker = np.array([obs[2] * self.X_SCALE, obs[3] * self.Y_SCALE])
-        puck_vel = np.array([obs[-6], obs[-5]]) * config.OBS_VEL_SCALE
+        # 20次元観測の場合
+        if len(obs) == 20:
+            striker = obs[0:2]
+            striker_vel = obs[2:4]
+            puck = obs[8:10]
+            puck_vel = obs[10:12]
+        else:
+            # 旧形式との後方互換性
+            puck = np.array([obs[0] * self.X_SCALE, obs[1] * self.Y_SCALE])
+            striker = np.array([obs[2] * self.X_SCALE, obs[3] * self.Y_SCALE])
+            puck_vel = np.array([obs[-6], obs[-5]])
 
         if puck[1] < 0.0:
             # 自陣にボールがある:
@@ -144,18 +152,10 @@ class AggressiveHeuristicPolicy:
         target[0] = np.clip(target[0], -self.RANGE_X, self.RANGE_X)
         target[1] = np.clip(target[1], self.STRIKER_Y0 - self.RANGE_Y, min(-0.01, self.STRIKER_Y0 + self.RANGE_Y))
 
-        if getattr(config, "ACTION_MODE", "absolute") == "delta":
-            # 相対速度・変位モード: target へ向かう速度指令を出力 (目標位置に到達したら 0 で静止)
-            diff = target - striker
-            max_d = getattr(config, "MAX_STEP_DELTA", 0.01333)
-            action = np.clip(diff / max_d, -1.0, 1.0).astype(np.float32)
-        else:
-            # 旧・絶対位置モード
-            action = np.array(
-                [target[0] / self.RANGE_X, (target[1] - self.STRIKER_Y0) / self.RANGE_Y],
-                dtype=np.float32,
-            )
-        return np.clip(action, -1.0, 1.0), None
+        # 目標への速度指令 [-1, 1]
+        diff = target - striker
+        action = np.clip(diff / 0.02, -1.0, 1.0).astype(np.float32)
+        return action, None
 
 
 # 互換性エイリアス

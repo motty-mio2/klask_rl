@@ -1,7 +1,7 @@
 <mujoco model="klask_sim">
     <compiler angle="degree" coordinate="local" meshdir="."/>
     
-    <option timestep="0.002" integrator="RK4" gravity="0 0 -9.81">
+    <option timestep="0.001" integrator="RK4" gravity="0 0 -9.81">
         <flag energy="enable" contact="enable"/>
     </option>
 
@@ -28,37 +28,37 @@
         
         <body name="board" pos="0 0 0">
             <geom type="mesh" mesh="board_mesh" material="board_mat" contype="0" conaffinity="0"/>
-            <!-- 床・壁の摩擦は小さくしておき、接触時はパック/ストライカー側の値 (max則) が支配するようにする (DR 用) -->
-            <geom name="board_floor" type="box" size="0.1585 0.210 0.01" pos="0 0 -0.01" rgba="0 0 0 0" friction="0.01 0.001 0.00001"/>
-            <geom name="wall_left" type="box" size="0.01 0.210 0.03" pos="-0.1685 0 0.02" rgba="0.5 0.3 0.1 0.2" friction="0.005 0.001 0.00001" solref="0.005 1.0"/>
-            <geom name="wall_right" type="box" size="0.01 0.210 0.03" pos="0.1685 0 0.02" rgba="0.5 0.3 0.1 0.2" friction="0.005 0.001 0.00001" solref="0.005 1.0"/>
-            <geom name="wall_top" type="box" size="0.1585 0.01 0.03" pos="0 0.220 0.02" rgba="0.5 0.3 0.1 0.2" friction="0.005 0.001 0.00001" solref="0.005 1.0"/>
-            <geom name="wall_bottom" type="box" size="0.1585 0.01 0.03" pos="0 -0.220 0.02" rgba="0.5 0.3 0.1 0.2" friction="0.005 0.001 0.00001" solref="0.005 1.0"/>
+            <!-- 床・壁の摩擦を低減し、エアホッケー/PhysX並みの軽快な転がり・ラリー継続を実現 -->
+            <geom name="board_floor" type="box" size="0.1585 0.210 0.01" pos="0 0 -0.01" rgba="0 0 0 0" friction="0.001 0.00005 0.00001"/>
+            <geom name="wall_left" type="box" size="0.01 0.210 0.03" pos="-0.1685 0 0.02" rgba="0.5 0.3 0.1 0.2" friction="0.001 0.00005 0.00001" solref="0.002 0.15"/>
+            <geom name="wall_right" type="box" size="0.01 0.210 0.03" pos="0.1685 0 0.02" rgba="0.5 0.3 0.1 0.2" friction="0.001 0.00005 0.00001" solref="0.002 0.15"/>
+            <geom name="wall_top" type="box" size="0.1585 0.01 0.03" pos="0 0.220 0.02" rgba="0.5 0.3 0.1 0.2" friction="0.001 0.00005 0.00001" solref="0.002 0.15"/>
+            <geom name="wall_bottom" type="box" size="0.1585 0.01 0.03" pos="0 -0.220 0.02" rgba="0.5 0.3 0.1 0.2" friction="0.001 0.00005 0.00001" solref="0.002 0.15"/>
             
             <site name="hole_player" pos="0 -0.174 0.001" size="0.018 0.001" type="cylinder" rgba="0 0 0 0.8"/>
             <site name="hole_opponent" pos="0 0.174 0.001" size="0.018 0.001" type="cylinder" rgba="0 0 0 0.8"/>
         </body>
         
-        <!-- Dampingを50, Actuatorのkpを1000に調整（振動抑制） -->
+        <!-- Dampingを5に設定し、CoreXYモータの軽快な移動と応答性を確保 -->
         <body name="striker" pos="0 -0.105 0.001">
-            <joint name="striker_x" type="slide" axis="1 0 0" range="-0.1511 0.1511" limited="true" damping="50"/>
-            <joint name="striker_y" type="slide" axis="0 1 0" range="-0.0976 0.0976" limited="true" damping="50"/>
-            <geom type="mesh" mesh="striker_mesh" material="striker_mat" contype="0" conaffinity="0"/>
+            <joint name="striker_x" type="slide" axis="1 0 0" range="-0.1511 0.1511" limited="true" damping="5"/>
+            <joint name="striker_y" type="slide" axis="0 1 0" range="-0.0976 0.0976" limited="true" damping="5"/>
+            <geom type="mesh" mesh="striker_mesh" material="striker_mat" contype="0" conaffinity="0" mass="0"/>
             <geom name="striker_geom" type="cylinder" size="0.0074 0.005" pos="0 0 0.005" mass="0.1" friction="0.1 0.005 0.0001"/>
         </body>
 
         <body name="striker_opp" pos="0 0.105 0.001">
-            <joint name="striker_opp_x" type="slide" axis="1 0 0" range="-0.1511 0.1511" limited="true" damping="50"/>
-            <joint name="striker_opp_y" type="slide" axis="0 1 0" range="-0.0976 0.0976" limited="true" damping="50"/>
-            <geom type="mesh" mesh="striker_mesh" material="striker_opp_mat" contype="0" conaffinity="0"/>
+            <joint name="striker_opp_x" type="slide" axis="1 0 0" range="-0.1511 0.1511" limited="true" damping="5"/>
+            <joint name="striker_opp_y" type="slide" axis="0 1 0" range="-0.0976 0.0976" limited="true" damping="5"/>
+            <geom type="mesh" mesh="striker_mesh" material="striker_opp_mat" contype="0" conaffinity="0" mass="0"/>
             <geom name="striker_opp_geom" type="cylinder" size="0.0074 0.005" pos="0 0 0.005" mass="0.1" friction="0.1 0.005 0.0001"/>
         </body>
 
         <body name="puck" pos="0 0 0.01">
             <joint name="puck_free" type="free"/>
-            <geom type="mesh" mesh="ball_mesh" material="puck_mat" contype="0" conaffinity="0"/>
-            <!-- condim=6 で転がり摩擦を有効化、solref でしっかり跳ね返る弾性を付与 -->
-            <geom name="puck_geom" type="sphere" size="0.0075" mass="0.005" condim="6" friction="0.03 0.002 0.0001" solref="0.005 1.0"/>
+            <geom type="mesh" mesh="ball_mesh" material="puck_mat" contype="0" conaffinity="0" mass="0"/>
+            <!-- 転がり摩擦を極小化し、壁・ストライカー接触時の反発を強化 -->
+            <geom name="puck_geom" type="sphere" size="0.0075" mass="0.0017" condim="3" friction="0.002 0.00005 0.00001" solref="0.002 0.15"/>
         </body>
     </worldbody>
 

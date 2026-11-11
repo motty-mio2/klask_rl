@@ -1,90 +1,80 @@
+import argparse
 import os
 from typing import Any
 
 import numpy as np
 import torch as th
-from env import KlaskEnv
-from utils import get_device
 from stable_baselines3 import PPO
 from stable_baselines3.common.callbacks import BaseCallback
 from stable_baselines3.common.env_util import make_vec_env
 from stable_baselines3.common.vec_env import SubprocVecEnv
 
-import config
+from klask_rl import config
+from klask_rl.env import KlaskEnv
+from klask_rl.utils import get_device
 
 
 class SelfPlayCallback(BaseCallback):
-    """学習中のモデルを環境の練習相手としてセットするコールバック
-
-    - 環境ごとに独立して練習相手を抽選 (最新 / 過去チェックポイント / ルールベース)
-    - 過去チェックポイントは新しいものほど選ばれやすい
-    - 勝敗内訳 (ゴール・自滅・タイムアウト) を TensorBoard に記録
-    """
+    """学習中のモデルを環境の練習相手としてセットするコールバック (ETH self_play 再現)"""
 
     def __init__(self, checkpoint_dir: str = "models/checkpoints", verbose: int = 0) -> None:
         super().__init__(verbose)
         self.checkpoint_dir = checkpoint_dir
         os.makedirs(self.checkpoint_dir, exist_ok=True)
         self.saved_checkpoints: list[str] = []
-        self.latest_path = os.path.join(self.checkpoint_dir, "klask_ppo_model_latest")
+        self.latest_path = os.path.join(self.checkpoint_dir, "klask_ppo_latest")
         self.next_checkpoint = config.SAVE_CHECKPOINT_STEPS
         self.next_opponent_update = config.OPPONENT_UPDATE_STEPS
         self.rng = np.random.default_rng(0)
-        self.outcomes = ["win_goal", "win_klask", "lose_goal", "lose_klask", "timeout", "stalled"]
+        self.outcomes = ["win_goal", "win_klask", "lose_goal", "lose_klask", "timeout"]
 
     def _on_training_start(self) -> None:
-        # 最初はルールベース相手と静止相手を混ぜて開始
         n = self.training_env.num_envs
         for i in range(n):
-            opp = "heuristic" if i % 2 == 0 else None
-            self.training_env.env_method("set_opponent_policy", opp, indices=[i])
+            self.training_env.env_method("set_opponent_policy", "heuristic", indices=[i])
 
     def _sample_opponent(self) -> str:
         r = self.rng.random()
         if r < config.OPPONENT_PROB_HEURISTIC:
             return "heuristic"
         if r < config.OPPONENT_PROB_HEURISTIC + config.OPPONENT_PROB_PAST and self.saved_checkpoints:
-            # 新しいチェックポイントほど重みを大きく (線形)
             w = np.arange(1, len(self.saved_checkpoints) + 1, dtype=np.float64)
             return str(self.rng.choice(self.saved_checkpoints, p=w / w.sum()))
         return self.latest_path
 
     def _on_step(self) -> bool:
-        # 0. 勝敗内訳のロギング
+        # 勝敗内訳のロギング
         for info in self.locals.get("infos", []):
-            if "outcome" in info:
+            if "outcome" in info and info["outcome"] is not None:
                 for o in self.outcomes:
                     self.logger.record_mean(f"selfplay/{o}", float(info["outcome"] == o))
+            if "num_hits" in info:
                 self.logger.record_mean("selfplay/hits_per_episode", float(info["num_hits"]))
 
-        # 1. 定期的なチェックポイント保存
+        # 定期的なチェックポイント保存
         if self.num_timesteps >= self.next_checkpoint:
             self.next_checkpoint += config.SAVE_CHECKPOINT_STEPS
-            checkpoint_path = os.path.join(self.checkpoint_dir, f"klask_ppo_model_{self.num_timesteps}_steps")
+            checkpoint_path = os.path.join(self.checkpoint_dir, f"klask_ppo_{self.num_timesteps}_steps")
             self.model.save(checkpoint_path)
             self.saved_checkpoints.append(checkpoint_path)
             if self.verbose > 0:
                 print(f"\n[SelfPlayCallback] Saved checkpoint to {checkpoint_path}")
 
-        # 2. 定期的に練習相手を更新 (環境ごとに独立に抽選)
+        # 定期的な練習相手更新
         if self.num_timesteps >= self.next_opponent_update:
             self.next_opponent_update += config.OPPONENT_UPDATE_STEPS
             self.model.save(self.latest_path)
             choices = [self._sample_opponent() for _ in range(self.training_env.num_envs)]
             for i, opp in enumerate(choices):
-                # サブプロセスにはパスの文字列を転送
                 self.training_env.env_method("set_opponent_policy", opp, indices=[i])
             if self.verbose > 0:
                 names = [os.path.basename(c) for c in choices]
-                print(f"\n[SelfPlayCallback] Opponents: {names}")
+                print(f"\n[SelfPlayCallback] Opponents updated: {names}")
         return True
 
 
 class OnnxablePolicy(th.nn.Module):
-    """
-    公式ドキュメント推奨のONNX出力用ラッパー。
-    不要な分布計算を省き、決定論的な行動出力を保証します。
-    """
+    """ONNXエクスポート用ラッパー"""
 
     def __init__(self, extractor: th.nn.Module, action_net: th.nn.Module) -> None:
         super().__init__()
@@ -92,135 +82,198 @@ class OnnxablePolicy(th.nn.Module):
         self.action_net = action_net
 
     def forward(self, observation: th.Tensor) -> th.Tensor:
-        # extractor で特徴量を抽出し、action_net で行動を出力
-        # 内部的にはこれが deterministic=True の時の挙動と一致します
         action_hidden, _ = self.extractor(observation)
         return self.action_net(action_hidden)
 
 
-def train(
-    run_name: str = "default",
-    total_timesteps: int = config.TOTAL_TIMESTEPS,
-    ent_coef: float = config.ENT_COEF,
+def export_onnx(model: PPO, output_path: str) -> None:
+    """学習済みモデルを ONNX 形式で出力"""
+    os.makedirs(os.path.dirname(output_path), exist_ok=True)
+    onnx_policy = OnnxablePolicy(
+        model.policy.mlp_extractor,
+        model.policy.action_net,
+    )
+    dummy_input = th.zeros(1, config.OBS_DIM, dtype=th.float32)
+    th.onnx.export(
+        onnx_policy,
+        dummy_input,
+        output_path,
+        opset_version=17,
+        input_names=["observation"],
+        output_names=["action"],
+        dynamic_axes={"observation": {0: "batch_size"}, "action": {0: "batch_size"}},
+    )
+    print(f"✅ ONNX model exported to: {output_path}")
+
+
+def train_stage(
+    stage_name: str,
+    mode: str,
+    total_timesteps: int,
     num_envs: int = config.NUM_ENVS,
-    pretrained_model_path: str | None = None,
-) -> None:
-    # モデル保存ディレクトリ
-    save_dir = "models" if run_name == "default" else os.path.join("models", run_name)
-    checkpoint_dir = os.path.join(save_dir, "checkpoints")
+    pretrained_path: str | None = None,
+    use_selfplay_callback: bool = False,
+    save_dir: str = "models",
+) -> str:
+    """単一ステージ (事前学習 or セルフプレイ) のトレーニングを実行"""
     os.makedirs(save_dir, exist_ok=True)
+    checkpoint_dir = os.path.join(save_dir, "checkpoints")
     os.makedirs(checkpoint_dir, exist_ok=True)
 
-    # 並列環境の構築 (SubprocVecEnv)
-    env = make_vec_env(
-        KlaskEnv,
+    def make_env_fn():
+        env = KlaskEnv(mode=mode)
+        if mode == "pretrain":
+            env.set_opponent_policy("heuristic")
+        return env
+
+    vec_env = make_vec_env(
+        make_env_fn,
         n_envs=num_envs,
         seed=42,
         vec_env_cls=SubprocVecEnv,
     )
 
     device = get_device()
+    tb_log = f"./klask_tensorboard/{stage_name}"
+
+    policy_kwargs = dict(
+        activation_fn=th.nn.ELU,
+        net_arch=dict(pi=config.NET_ARCH, vf=config.NET_ARCH),
+    )
+
     print("==========================================")
-    print(f" Run Name: {run_name}")
+    print(f" Stage: {stage_name} (mode: {mode})")
     print(f" Device: {device} | Envs: {num_envs}")
     print(f" Total Timesteps: {total_timesteps:,}")
-    print(f" Save Dir: {save_dir}")
-    print(f" Entropy Coef: {ent_coef}")
-    if pretrained_model_path:
-        print(f" Pretrained: {pretrained_model_path} (Fine-tuning)")
+    print(f" Gamma: {config.GAMMA} | LR: {config.LEARNING_RATE}")
+    print(f" Net Arch: {config.NET_ARCH} (ELU)")
+    if pretrained_path:
+        print(f" Base Checkpoint: {pretrained_path}")
     print("==========================================")
 
-    tb_log = f"./klask_tensorboard/{run_name}"
-
-    if pretrained_model_path and (
-        os.path.exists(pretrained_model_path)
-        or os.path.exists(pretrained_model_path + ".zip")
-    ):
-        load_target = (
-            pretrained_model_path
-            if pretrained_model_path.endswith(".zip")
-            else pretrained_model_path + ".zip"
-        )
-        print(f"🔄 Continuing training from: {load_target}")
+    if pretrained_path and (os.path.exists(pretrained_path) or os.path.exists(pretrained_path + ".zip")):
+        load_target = pretrained_path if pretrained_path.endswith(".zip") else pretrained_path + ".zip"
+        print(f"🔄 Loading weights from: {load_target}")
         model = PPO.load(
             load_target,
-            env=env,
+            env=vec_env,
             device=device,
             tensorboard_log=tb_log,
             learning_rate=config.LEARNING_RATE,
-            ent_coef=ent_coef,
         )
     else:
         model = PPO(
             "MlpPolicy",
-            env,
-            device=device,
-            verbose=1,
-            tensorboard_log=tb_log,
+            env=vec_env,
             learning_rate=config.LEARNING_RATE,
             n_steps=config.N_STEPS,
             batch_size=config.BATCH_SIZE,
             n_epochs=config.N_EPOCHS,
             gamma=config.GAMMA,
             gae_lambda=config.GAE_LAMBDA,
-            ent_coef=ent_coef,
-            policy_kwargs={"net_arch": {"pi": config.NET_ARCH, "vf": config.NET_ARCH}},
-            seed=42,
+            clip_range=config.CLIP_RANGE,
+            ent_coef=config.ENT_COEF,
+            max_grad_norm=config.MAX_GRAD_NORM,
+            policy_kwargs=policy_kwargs,
+            verbose=1,
+            device=device,
+            tensorboard_log=tb_log,
         )
 
-    observation_size = model.observation_space.shape
-    if observation_size is None:
-        return
-    obs_dim = observation_size[0]
-    print(f"Starting Self-Play Training ({obs_dim}-in, 2-out)...")
+    callbacks = []
+    if use_selfplay_callback:
+        callbacks.append(SelfPlayCallback(checkpoint_dir=checkpoint_dir, verbose=1))
 
-    callback = SelfPlayCallback(checkpoint_dir=checkpoint_dir, verbose=1)
-    model.learn(total_timesteps=total_timesteps, callback=callback, progress_bar=True)
+    try:
+        model.learn(
+            total_timesteps=total_timesteps,
+            callback=callbacks if callbacks else None,
+            reset_num_timesteps=pretrained_path is None,
+        )
+    except KeyboardInterrupt:
+        print("\n⚠️ Training interrupted by user.")
 
-    # 1. SB3標準形式での保存
-    model_path = os.path.join(save_dir, "klask_ppo_model")
-    model.save(model_path)
-    print(f"SB3 Model saved to {model_path}.zip")
+    final_model_path = os.path.join(save_dir, f"klask_ppo_{stage_name}.zip")
+    model.save(final_model_path)
+    print(f"💾 Model saved to: {final_model_path}")
 
-    # 2. ONNX形式での出力 (公式ドキュメント準拠)
-    policy = model.policy
-    onnxable_model = OnnxablePolicy(policy.mlp_extractor, policy.action_net)
-    onnxable_model.eval()
+    # ONNX 出力
+    onnx_path = os.path.join(save_dir, f"klask_ppo_{stage_name}.onnx")
+    export_onnx(model, onnx_path)
 
-    dummy_input = th.randn(1, *list(observation_size)).to(device)
-    onnx_path = os.path.join(save_dir, "klask_ppo_model.onnx")
+    vec_env.close()
+    return final_model_path
 
-    th.onnx.export(
-        onnxable_model,
-        (dummy_input,),
-        onnx_path,
-        opset_version=18,
-        input_names=["observation"],
-        output_names=["action"],
-        dynamic_axes={
-            "observation": {0: "batch_size"},
-            "action": {0: "batch_size"},
-        },
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Train Klask RL agent (ETH klask_rl reproduction in MuJoCo).")
+    parser.add_argument(
+        "--stage",
+        type=str,
+        default="all",
+        choices=["all", "pretrain", "selfplay"],
+        help="Training stage: 'pretrain', 'selfplay', or 'all' (pretrain then selfplay)",
     )
-    print(f"ONNX Model exported to {onnx_path}")
+    parser.add_argument(
+        "--pretrain-steps",
+        type=int,
+        default=500_000,
+        help="Timesteps for pretraining stage",
+    )
+    parser.add_argument(
+        "--selfplay-steps",
+        type=int,
+        default=2_000_000,
+        help="Timesteps for selfplay stage",
+    )
+    parser.add_argument(
+        "--num-envs",
+        type=int,
+        default=config.NUM_ENVS,
+        help="Number of parallel environments",
+    )
+    parser.add_argument(
+        "--load-pretrain",
+        type=str,
+        default=None,
+        help="Pretrained model path to start selfplay directly",
+    )
+    parser.add_argument(
+        "--save-dir",
+        type=str,
+        default="models",
+        help="Directory to save models and logs",
+    )
+    args = parser.parse_args()
+
+    pretrain_model = args.load_pretrain
+
+    if args.stage in ("all", "pretrain") and pretrain_model is None:
+        print("\n🚀 Starting Stage 1: Pre-training (Ball hitting & shooting skills)...")
+        pretrain_model = train_stage(
+            stage_name="pretrain",
+            mode="pretrain",
+            total_timesteps=args.pretrain_steps,
+            num_envs=args.num_envs,
+            pretrained_path=None,
+            use_selfplay_callback=False,
+            save_dir=args.save_dir,
+        )
+
+    if args.stage in ("all", "selfplay"):
+        print("\n⚔️ Starting Stage 2: Self-Play (Adversarial Match & Strategy)...")
+        train_stage(
+            stage_name="selfplay",
+            mode="selfplay",
+            total_timesteps=args.selfplay_steps,
+            num_envs=args.num_envs,
+            pretrained_path=pretrain_model,
+            use_selfplay_callback=True,
+            save_dir=args.save_dir,
+        )
+
+    print("\n🎉 Training pipeline completed successfully!")
 
 
 if __name__ == "__main__":
-    import argparse
-
-    parser = argparse.ArgumentParser(description="Train Klask RL Agent with Self-Play")
-    parser.add_argument("--run-name", type=str, default="default", help="Identifier for this training run")
-    parser.add_argument("--timesteps", type=int, default=config.TOTAL_TIMESTEPS, help="Total timesteps to train")
-    parser.add_argument("--ent-coef", type=float, default=config.ENT_COEF, help="Entropy coefficient for PPO")
-    parser.add_argument("--envs", type=int, default=config.NUM_ENVS, help="Number of parallel environments")
-    parser.add_argument("--pretrained-model", type=str, default=None, help="Path to pretrained model .zip to continue training")
-    args = parser.parse_args()
-
-    train(
-        run_name=args.run_name,
-        total_timesteps=args.timesteps,
-        ent_coef=args.ent_coef,
-        num_envs=args.envs,
-        pretrained_model_path=args.pretrained_model,
-    )
-
+    main()
