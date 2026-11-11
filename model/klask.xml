@@ -2,7 +2,8 @@
     <compiler angle="degree" coordinate="local" meshdir="."/>
     
     <option timestep="0.001" integrator="RK4" gravity="0 0 -9.81">
-        <flag energy="enable" contact="enable"/>
+        <!-- MuJoCo 4.0: speculative="enable" で高速ボールの壁・ストライカーすり抜け(tunneling)を防止 -->
+        <flag energy="enable" contact="enable" speculative="enable"/>
     </option>
 
     <visual>
