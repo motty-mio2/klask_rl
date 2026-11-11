@@ -90,71 +90,99 @@ def load_klask_model() -> Any:
 
 
 # ==========================================
-# 強力なルールベース練習相手 (高速ラリー強制発生用)
+# 高度な先読み＆壁反射インターセプトAI (スパーリング用)
 # ==========================================
 class AggressiveHeuristicPolicy:
-    """ボールが来たら確実に相手ゴールまたは壁反射で強烈に打ち返す強力なAI。
+    """壁反射の物理計算と未来着弾点の先回り、強力なスイング打球を行うAI。
 
-    セルフプレイ初期のお見合いを打破し、激しいラリーを強制的に発生させる。
+    人間の上級プレイヤーのように、ボールが自陣に来る前に先回りして構え、
+    引きつけてから相手ゴールへ一気に打ち抜く。
     """
 
-    X_SCALE = 0.16
-    Y_SCALE = 0.21
-    RANGE_X = 0.1511
-    RANGE_Y = 0.0976
+    RANGE_X = 0.145
+    RANGE_Y = 0.095
     STRIKER_Y0 = -0.105
     OPP_HOLE = np.array([0.0, 0.174])
     OWN_HOLE = np.array([0.0, -0.174])
+    DEFENSE_LINE_Y = -0.090  # 守備・待ち構え基本ライン
 
     def __init__(self, rng: np.random.Generator | None = None) -> None:
         self.rng = rng if rng is not None else np.random.default_rng()
 
+    def _predict_intercept_x(self, px: float, py: float, vx: float, vy: float, target_y: float) -> float:
+        """壁バウンド反射を考慮した未来X到達地点の幾何計算"""
+        if vy >= -0.03:
+            return float(np.clip(px, -self.RANGE_X, self.RANGE_X))
+        t = (target_y - py) / vy
+        if t <= 0.0 or t > 1.5:
+            return float(np.clip(px, -self.RANGE_X, self.RANGE_X))
+
+        x_raw = px + vx * t
+        w = 2.0 * self.RANGE_X
+        shifted = (x_raw + self.RANGE_X) % (2.0 * w)
+        if shifted > w:
+            shifted = 2.0 * w - shifted
+        return float(shifted - self.RANGE_X)
+
     def predict(self, obs: np.ndarray, deterministic: bool = True) -> tuple[np.ndarray, None]:
-        # 20次元観測の場合
-        if len(obs) == 20:
-            striker = obs[0:2]
-            striker_vel = obs[2:4]
-            puck = obs[8:10]
-            puck_vel = obs[10:12]
-        else:
-            # 旧形式との後方互換性
-            puck = np.array([obs[0] * self.X_SCALE, obs[1] * self.Y_SCALE])
-            striker = np.array([obs[2] * self.X_SCALE, obs[3] * self.Y_SCALE])
-            puck_vel = np.array([obs[-6], obs[-5]])
+        striker = obs[0:2]
+        striker_vel = obs[2:4]
+        puck = obs[8:10]
+        puck_vel = obs[10:12]
 
-        if puck[1] < 0.0:
-            # 自陣にボールがある:
-            predicted_puck = puck + puck_vel * 0.06
-            to_goal = self.OPP_HOLE - predicted_puck
-            to_goal_dir = to_goal / (np.linalg.norm(to_goal) + 1e-6)
+        # 1. 守備位置・迎撃位置の決定
+        if puck[1] < -0.02:
+            # 【自陣ボール局面: インパクト・強打スイング】
+            # ボールが自陣深くにある場合
+            dx = puck[0] - striker[0]
+            dy = puck[1] - striker[1]
 
-            # ストライカーがボールより前 (相手側) にいる場合は、一旦ボールの後ろへ回り込む
-            if striker[1] > predicted_puck[1] + 0.01:
-                # ボールを迂回して後ろへ
-                offset_x = 0.04 if striker[0] >= predicted_puck[0] else -0.04
-                target = predicted_puck + np.array([offset_x, -0.04])
+            if dy > 0.015 and abs(dx) < 0.045:
+                # ボールの背後にいて射線が合っている: 相手ゴールに向かって全力スイング
+                to_goal = self.OPP_HOLE - puck
+                to_goal_dir = to_goal / (np.linalg.norm(to_goal) + 1e-6)
+                target = puck + to_goal_dir * 0.06
+            elif dy <= 0.015:
+                # ボールより前にいるか真横: ボールの後ろ (-y) へ素早く回り込む
+                avoid_offset_x = 0.05 if striker[0] >= puck[0] else -0.05
+                target = np.array([puck[0] + avoid_offset_x, min(puck[1] - 0.04, -0.05)])
             else:
-                # ボールの後ろにいるので、相手ゴール方向へ勢いよくボールを踏み抜いて叩く
-                target = predicted_puck + to_goal_dir * 0.05
+                # 横位置を合わせながら前進
+                target = np.array([puck[0], puck[1] - 0.02])
+
+        elif puck_vel[1] < -0.05:
+            # 【接近中局面: 壁反射先読みによるインターセプト待ち構え】
+            # ボールが自陣守備ライン (y = -0.09) に到達するX座標を事前予測
+            pred_x = self._predict_intercept_x(
+                puck[0], puck[1], puck_vel[0], puck_vel[1], self.DEFENSE_LINE_Y
+            )
+            # 自陣穴をブロックしない位置で待ち受ける
+            target = np.array([pred_x, self.DEFENSE_LINE_Y])
+
         else:
-            # 敵陣にボールがある: 自ゴールとボールを結ぶシュートコースを完璧に遮蔽ブロック
+            # 【敵陣ボール局面: シュート遮蔽ポジショニング】
+            # 相手ゴール穴と自ゴール穴を結ぶ射線上の守備ラインに待機
             to_puck = puck - self.OWN_HOLE
             to_puck_dir = to_puck / (np.linalg.norm(to_puck) + 1e-6)
-            target = self.OWN_HOLE + to_puck_dir * 0.065
-            target[1] = max(target[1], -0.14)
+            target = self.OWN_HOLE + to_puck_dir * 0.08
+            target[1] = np.clip(target[1], -0.13, -0.07)
 
-        # 自ゴール穴への落下回避
-        d = target - self.OWN_HOLE
-        if np.linalg.norm(d) < 0.038:
-            target = self.OWN_HOLE + d / (np.linalg.norm(d) + 1e-6) * 0.038
+        # 2. 自陣ゴール穴への落下回避 (Klask自滅防止)
+        d_hole = target - self.OWN_HOLE
+        dist_hole = float(np.linalg.norm(d_hole))
+        if dist_hole < 0.040:
+            target = self.OWN_HOLE + (d_hole / (dist_hole + 1e-6)) * 0.040
 
-        # 可動範囲内にクリップ
+        # 3. 可動限界内にクリップ
         target[0] = np.clip(target[0], -self.RANGE_X, self.RANGE_X)
-        target[1] = np.clip(target[1], self.STRIKER_Y0 - self.RANGE_Y, min(-0.01, self.STRIKER_Y0 + self.RANGE_Y))
+        y_min = self.STRIKER_Y0 - self.RANGE_Y
+        y_max = min(-0.015, self.STRIKER_Y0 + self.RANGE_Y)
+        target[1] = np.clip(target[1], y_min, y_max)
 
-        # 目標への速度指令 [-1, 1]
+        # 4. 目標値への速度指令 [-1, 1] (キレのある素早い応答)
         diff = target - striker
-        action = np.clip(diff / 0.02, -1.0, 1.0).astype(np.float32)
+        # Pゲイン高めの機敏な指令
+        action = np.clip(diff / 0.025, -1.0, 1.0).astype(np.float32)
         return action, None
 
 
