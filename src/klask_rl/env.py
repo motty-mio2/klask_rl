@@ -481,6 +481,7 @@ class KlaskEnv(gym.Env[np.ndarray, np.ndarray]):
 
         s1_pos = self.data.qpos[0:2] + np.array([0.0, -config.STRIKER_Y_OFFSET])
         s1_vel = self.data.qvel[0:2]
+        s2_pos = self.data.qpos[2:4] + np.array([0.0, config.STRIKER_Y_OFFSET])
         b_pos = self.data.qpos[4:6]
         b_vel = self.data.qvel[4:6]
         b_speed = float(np.linalg.norm(b_vel))
@@ -582,25 +583,28 @@ class KlaskEnv(gym.Env[np.ndarray, np.ndarray]):
             shot_mult = 4.0 if self.mode == "pretrain" else 3.5
             reward += (5.0 + min(float(b_vel[1]), 1.5) * shot_mult) * decay
 
-        # 7. 強打打ち返し＆コーナー脱出ボーナス
+        # 7. 強打打ち返し＆コーナー脱出ボーナス (壁際へ蹴り込むショットは除外)
         if hit_occurred:
             dv_y = float(b_vel[1]) - prev_b_vy
-            if b_vel[1] > 0.15 or dv_y > 0.15:
+            is_kicking_into_wall = abs(float(b_pos[0])) > 0.095 and float(np.sign(b_pos[0]) * b_vel[0]) > 0.05
+            if (b_vel[1] > 0.15 or dv_y > 0.15) and not is_kicking_into_wall:
                 to_opp_goal = self.hole_opponent - b_pos
                 to_opp_dir = to_opp_goal / (float(np.linalg.norm(to_opp_goal)) + 1e-6)
                 b_dir = b_vel / (b_speed + 1e-6)
                 goal_align = max(0.0, float(np.dot(b_dir, to_opp_dir)))
                 forward_gain = max(0.0, dv_y)
-                reward += (2.0 + 3.0 * min(max(0.0, float(b_vel[1])), 1.5) + 1.5 * forward_gain + 1.5 * goal_align) * decay
-            elif abs(b_pos[0]) > 0.105 and b_pos[1] < 0.0:
+                reward += (2.0 + 3.0 * min(max(0.0, float(b_vel[1])), 1.5) + 1.5 * forward_gain + 2.0 * goal_align) * decay
+            elif abs(b_pos[0]) > 0.095 and b_pos[1] < 0.0:
                 # コーナー・壁際から中央内側へボールを掻き出した場合の脱出ボーナス
                 inward_vx = -float(np.sign(b_pos[0]) * b_vel[0])
                 if inward_vx > 0.12:
                     reward += (2.5 + 2.0 * min(inward_vx, 0.8)) * decay
 
-        # 8. 壁際・コーナーでのボール押さえ込みペナルティ
-        if (abs(s1_pos[0]) > 0.12 or s1_pos[1] < -0.175) and d_ball_s1 < 0.028 and b_speed < 0.06:
-            reward -= 0.25
+        # 8. 壁際・コーナーでのボール押さえ込み & 相手同士挟み込みペナルティ
+        if (abs(s1_pos[0]) > 0.105 or s1_pos[1] < -0.175) and d_ball_s1 < 0.030 and b_speed < 0.07:
+            reward -= 0.30
+        if abs(float(b_pos[1])) < 0.025 and float(np.linalg.norm(s1_pos - s2_pos)) < 0.036 and b_speed < 0.06:
+            reward -= 0.35
 
         # 7. 壁際スタック・張り付きペナルティ (境界から 3cm 以内で毎ステップ減点)
         cost_wall = 0.0
