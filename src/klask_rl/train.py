@@ -96,7 +96,7 @@ def export_onnx(model: PPO, output_path: str) -> None:
     dummy_input = th.zeros(1, config.OBS_DIM, dtype=th.float32)
     th.onnx.export(
         onnx_policy,
-        dummy_input,
+        (dummy_input,),
         output_path,
         opset_version=17,
         input_names=["observation"],
@@ -180,7 +180,7 @@ def train_stage(
             tensorboard_log=tb_log,
         )
 
-    callbacks = []
+    callbacks: list[BaseCallback] = []
     if use_selfplay_callback:
         callbacks.append(SelfPlayCallback(checkpoint_dir=checkpoint_dir, verbose=1))
 

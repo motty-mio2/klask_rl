@@ -10,7 +10,7 @@ CAMERA_FRAME_DT = 1.0 / CAMERA_HZ
 
 # 物理シミュレータのサブステップ数 (タイムステップ 約 0.001s = 1ms を維持)
 PHYSICS_DT = 0.001
-MUJOCO_SUBSTEPS = int(round((1.0 / INFERENCE_HZ) / PHYSICS_DT))  # 33 サブステップ
+MUJOCO_SUBSTEPS = round((1.0 / INFERENCE_HZ) / PHYSICS_DT)  # 33 サブステップ
 
 # ==========================================
 # モータスペック (現行実機 CoreXY NEMA17 + TMC2209)

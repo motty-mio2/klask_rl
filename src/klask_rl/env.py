@@ -673,13 +673,13 @@ class KlaskEnv(gym.Env[np.ndarray, np.ndarray]):
         obs = self._get_obs_p1()
         return obs, float(reward), terminated, truncated, info
 
-    def render(self) -> np.ndarray | None:
+    def render(self) -> Any:
         if self.render_mode is None:
             return None
         if self.viewer is None:
-            import mujoco.viewer
+            import mujoco.viewer as mj_viewer
             if self.render_mode == "human":
-                self.viewer = mujoco.viewer.launch_passive(self.model, self.data)
+                self.viewer = mj_viewer.launch_passive(self.model, self.data)
         if self.render_mode == "human" and self.viewer is not None:
             self.viewer.sync()
             return None

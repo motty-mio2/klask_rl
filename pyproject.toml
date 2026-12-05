@@ -31,8 +31,24 @@ requires = ["uv_build>=0.13.0,<0.14.0"]
 build-backend = "uv_build"
 
 [tool.mypy]
-python_version = "3.10"
+python_version = "3.12"
 strict = true
+
+[tool.pyrefly]
+python-version = "3.12"
+search-path = ["src", "src/klask_rl"]
+replace-imports-with-any = ["mujoco", "mujoco.*"]
+project-excludes = [
+  "**/debug_match.py",
+  "**/evaluate.py",
+  "**/experiment_runner.py",
+  "**/onnx_inference.py",
+  "**/run_exp*.py",
+  "**/run_pipeline.py",
+  "**/test_env.py",
+  "**/test_heuristic_delta.py",
+  "**/test_policy_action.py",
+]
 
 [tool.ruff]
 line-length = 88
