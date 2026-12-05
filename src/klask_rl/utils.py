@@ -131,24 +131,50 @@ class AggressiveHeuristicPolicy:
         puck_vel = obs[10:12]
 
         # 1. 守備位置・迎撃位置の決定
-        if puck[1] < -0.02:
-            # 【自陣ボール局面: インパクト・強打スイング】
-            # ボールが自陣深くにある場合
-            dx = puck[0] - striker[0]
-            dy = puck[1] - striker[1]
+        if puck[1] < -0.015:
+            # 【自陣ボール局面: 確実なミート＆強打スイング】
+            # ボールの速度を考慮した近未来位置 (遅い球はほぼ現在位置)
+            puck_pred = puck + puck_vel * 0.04
+            dx = puck_pred[0] - striker[0]
+            dy = puck_pred[1] - striker[1]
 
-            if dy > 0.015 and abs(dx) < 0.045:
-                # ボールの背後にいて射線が合っている: 相手ゴールに向かって全力スイング
-                to_goal = self.OPP_HOLE - puck
-                to_goal_dir = to_goal / (np.linalg.norm(to_goal) + 1e-6)
-                target = puck + to_goal_dir * 0.06
-            elif dy <= 0.015:
-                # ボールより前にいるか真横: ボールの後ろ (-y) へ素早く回り込む
-                avoid_offset_x = 0.05 if striker[0] >= puck[0] else -0.05
-                target = np.array([puck[0] + avoid_offset_x, min(puck[1] - 0.04, -0.05)])
+            # ボールから相手ゴールへの方向
+            to_goal = self.OPP_HOLE - puck_pred
+            to_goal_dir = to_goal / (np.linalg.norm(to_goal) + 1e-6)
+
+            if puck_pred[1] < -0.155 or abs(puck_pred[0]) > 0.125:
+                # 壁際・コーナーのボール: 真後ろ回り込みが壁に阻まれるため、
+                # 少し後ろ斜めからボールの中心を通って盤面内側・前方へ掻き出す
+                to_ball = puck_pred - striker
+                dist_b = float(np.linalg.norm(to_ball))
+                if dist_b < 0.035 and dy > -0.005:
+                    # 近いのでそのままボールを貫通して前・内側へ押し出す
+                    push_dir = np.array([-np.sign(puck_pred[0]) * 0.4 if abs(puck_pred[0]) > 0.11 else 0.0, 1.0])
+                    push_dir /= np.linalg.norm(push_dir)
+                    target = puck_pred + push_dir * 0.05
+                else:
+                    # まずボールの少し後ろ内側へアプローチ
+                    inward_x = -np.sign(puck_pred[0]) * 0.015 if abs(puck_pred[0]) > 0.11 else 0.0
+                    target = np.array([puck_pred[0] + inward_x, max(puck_pred[1] - 0.02, -0.19)])
+            elif dy > 0.010 and abs(dx) < 0.014:
+                # ボールの真後ろの狭いスイング窓に入っている:
+                # ボールの中心を確実に貫通して相手ゴール方向へ全力スイング！
+                strike_dir = puck_pred - striker
+                strike_dir /= (np.linalg.norm(strike_dir) + 1e-6)
+                blend_dir = strike_dir * 0.7 + to_goal_dir * 0.3
+                blend_dir /= (np.linalg.norm(blend_dir) + 1e-6)
+                target = puck_pred + blend_dir * 0.065
+            elif dy > 0.005:
+                # ボールより後ろにいるがX軸がまだズレている:
+                # ゴール射線上のボール真後ろ (2.5cm後ろ) へ正確にXを合わせる
+                behind_spot = puck_pred - to_goal_dir * 0.025
+                target = behind_spot
             else:
-                # 横位置を合わせながら前進
-                target = np.array([puck[0], puck[1] - 0.02])
+                # ボールより前にいるか真横: 横を迂回してボールの後ろ (-y) へ素早く回り込む
+                avoid_offset_x = 0.038 if striker[0] >= puck_pred[0] else -0.038
+                if abs(puck_pred[0] + avoid_offset_x) > self.RANGE_X:
+                    avoid_offset_x = -avoid_offset_x
+                target = np.array([puck_pred[0] + avoid_offset_x, puck_pred[1] - 0.035])
 
         elif puck_vel[1] < -0.05:
             # 【接近中局面: 壁反射先読みによるインターセプト待ち構え】

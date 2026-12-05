@@ -346,21 +346,32 @@ class KlaskEnv(gym.Env[np.ndarray, np.ndarray]):
         self.data.qpos[2] = p2_x
         self.data.qpos[3] = p2_y
 
-        # 公式Klaskサーブ再現: 自陣側または敵陣側のサーブスポットから相手陣地へ打ち出す
-        serve_side = 1.0 if rng.random() < 0.5 else -1.0
-        b_x = rng.uniform(-0.11, 0.11)
-        b_y = serve_side * rng.uniform(0.08, 0.15)
-        self.data.qpos[4] = b_x
-        self.data.qpos[5] = b_y
-        self.data.qpos[6] = 0.01
+        if rng.random() < 0.20:
+            # 20%の確率でコーナー・壁際の低速ルーズボール脱出ドリルを生成
+            side_x = 1.0 if rng.random() < 0.5 else -1.0
+            b_x = side_x * rng.uniform(0.10, 0.145)
+            b_y = rng.uniform(-0.18, -0.06)
+            self.data.qpos[4] = b_x
+            self.data.qpos[5] = b_y
+            self.data.qpos[6] = 0.01
+            self.data.qvel[4] = -side_x * rng.uniform(0.05, 0.20)
+            self.data.qvel[5] = rng.uniform(-0.15, 0.10)
+        else:
+            # 公式Klaskサーブ再現: 自陣側または敵陣側のサーブスポットから相手陣地へ打ち出す
+            serve_side = 1.0 if rng.random() < 0.5 else -1.0
+            b_x = rng.uniform(-0.11, 0.11)
+            b_y = serve_side * rng.uniform(0.08, 0.15)
+            self.data.qpos[4] = b_x
+            self.data.qpos[5] = b_y
+            self.data.qpos[6] = 0.01
 
-        # サーブ初速 (相手コートへ向けて斜めまたはストレートに打ち込み)
-        serve_speed = rng.uniform(0.35, self.ball_init_max_vel)
-        # 相手コート方向 (serve_sideが1(敵陣)なら-y方向へ、-1(自陣)なら+y方向へ)
-        dir_y = -1.0 if serve_side > 0 else 1.0
-        angle = np.arctan2(dir_y, rng.uniform(-0.8, 0.8))
-        self.data.qvel[4] = serve_speed * np.cos(angle)
-        self.data.qvel[5] = serve_speed * np.sin(angle)
+            # サーブ初速 (相手コートへ向けて斜めまたはストレートに打ち込み)
+            serve_speed = rng.uniform(0.35, self.ball_init_max_vel)
+            # 相手コート方向 (serve_sideが1(敵陣)なら-y方向へ、-1(自陣)なら+y方向へ)
+            dir_y = -1.0 if serve_side > 0 else 1.0
+            angle = np.arctan2(dir_y, rng.uniform(-0.8, 0.8))
+            self.data.qvel[4] = serve_speed * np.cos(angle)
+            self.data.qvel[5] = serve_speed * np.sin(angle)
 
         self.ref_p1 = self.data.qpos[0:2].copy()
         self.ref_p2 = self.data.qpos[2:4].copy()
@@ -413,6 +424,11 @@ class KlaskEnv(gym.Env[np.ndarray, np.ndarray]):
         terminated = False
         outcome: str | None = None
         hit_occurred = False
+        prev_b_y = float(self.data.qpos[5])
+        prev_b_vy = float(self.data.qvel[5])
+        prev_s1_pos = self.data.qpos[0:2] + np.array([0.0, -config.STRIKER_Y_OFFSET])
+        prev_d_ball_s1 = float(np.linalg.norm(self.data.qpos[4:6] - prev_s1_pos))
+        crossed_to_opp = False
 
         for substep_idx in range(self.num_substeps):
             self.ref_p1 += v_cmd_p1 * self.substep_dt
@@ -457,6 +473,9 @@ class KlaskEnv(gym.Env[np.ndarray, np.ndarray]):
             if np.linalg.norm(s1_pos - p_pos) < self.contact_dist:
                 hit_occurred = True
 
+        if not prev_b_y >= 0.0 and float(self.data.qpos[5]) >= 0.0 and float(self.data.qvel[5]) > 0.1:
+            crossed_to_opp = True
+
         if hit_occurred:
             self.num_hits += 1
 
@@ -490,46 +509,98 @@ class KlaskEnv(gym.Env[np.ndarray, np.ndarray]):
         d_ball_s1 = float(np.linalg.norm(b_pos - s1_pos))
 
         # ==============================================================
-        # 共通のアクティブ・プレイ動機 (棒立ち・壁張り付きを構造的に排除)
+        # 試合志向の報酬設計 (クッション抱え込み禁止・強打クリア特化)
         # ==============================================================
+        b_pred = b_pos + b_vel * 0.12
+        b_pred_x = float(np.clip(b_pred[0], self.range_x[0] + 0.01, self.range_x[1] - 0.01))
+
         if b_pos[1] < 0.0:
-            # 【自陣ボール局面: ボール追撃・背後回り込み迎撃ドライブ】
-            # 1. ボール接近リワード (近いほど強い正の勾配)
-            reward += 3.5 * float(np.exp(-7.0 * d_ball_s1))
+            # 【自陣ボール局面: 長居は無用、1秒でも早く弾き出す】
+            # 1. 自陣ピンチペナルティ (ボールを抱え込む/遅らせるほど毎ステップ減点)
+            reward -= 0.15
 
-            # 2. 背後回り込みポジティブ誘導:
-            # ストライカーがボールの後ろ (yがボールより下) にいる場合ボーナス
-            if s1_pos[1] < b_pos[1] - 0.01:
-                reward += 1.5 * max(0.0, 1.0 - abs(s1_pos[0] - b_pos[0]) / 0.1)
+            if b_pos[1] >= -0.15 and s1_pos[1] > b_pos[1] + 0.005:
+                # 【ボールが自分より後ろにある場合: 迷走・後ろ押し防止、横から斜め後ろへ綺麗に迂回】
+                offset_x = 0.04 if s1_pos[0] >= b_pos[0] else -0.04
+                if abs(b_pos[0] + offset_x) > self.range_x[1] - 0.01:
+                    offset_x = -offset_x
+                recover_target = np.array([
+                    float(np.clip(b_pos[0] + offset_x, self.range_x[0] + 0.01, self.range_x[1] - 0.01)),
+                    float(max(b_pos[1] - 0.035, -0.19)),
+                ], dtype=np.float64)
+                # 自陣ゴール穴との干渉を回避
+                d_hole = recover_target - self.hole_player
+                if np.linalg.norm(d_hole) < 0.035:
+                    recover_target = self.hole_player + d_hole / (float(np.linalg.norm(d_hole)) + 1e-6) * 0.035
+
+                prev_d_rec = float(np.linalg.norm(recover_target - prev_s1_pos))
+                curr_d_rec = float(np.linalg.norm(recover_target - s1_pos))
+                reward += (prev_d_rec - curr_d_rec) * 15.0
+
+                to_rec = recover_target - s1_pos
+                to_rec_dir = to_rec / (curr_d_rec + 1e-6)
+                vel_toward_rec = float(np.dot(s1_vel, to_rec_dir))
+                if vel_toward_rec > 0.05:
+                    reward += 1.2 * min(vel_toward_rec, 0.4)
+                elif float(np.linalg.norm(s1_vel)) < 0.05:
+                    # 後ろに抜かれたまま固まるのを防止
+                    reward -= 0.05
             else:
-                # ボールより前に突っ立っている (ボールを放置して前線にいる) 場合は強烈に減点
-                reward -= 0.10 * float(max(0.0, s1_pos[1] - b_pos[1]) / 0.05)
+                # 【ボールの後ろにいる、または後ろ壁際: 迷わず一直線に当てて打ち返す】
+                # 2. PBRS接近シェーピング
+                reward += (prev_d_ball_s1 - d_ball_s1) * 15.0
 
-            # 3. 前方への強打プッシュ加点 (ボールに向かって突進して前方に弾く)
-            if s1_vel[1] > 0.05:
-                reward += 1.0 * float(s1_vel[1])
+                # 3. ボールへの積極的加速 (減速クッションではなく勢いを乗せて突っ込む)
+                to_ball = b_pos - s1_pos
+                to_ball_dir = to_ball / (d_ball_s1 + 1e-6)
+                vel_toward_ball = float(np.dot(s1_vel, to_ball_dir))
+                if vel_toward_ball > 0.08:
+                    reward += 1.2 * min(vel_toward_ball, 0.4)
 
-            # 4. 自陣ルーズボール放置ペナルティ
-            if d_ball_s1 > 0.04:
-                reward -= 0.04 * min(1.0, (d_ball_s1 - 0.04) / 0.15)
+                # 4. 高速球の進路X軸ブロック (横を素通りさせない)
+                if b_vel[1] < -0.05:
+                    dx_intercept = abs(float(s1_pos[0]) - b_pred_x)
+                    reward += 0.3 * max(0.0, 1.0 - dx_intercept / 0.07)
         else:
-            # 【敵陣ボール局面: ホームポジション (y ≈ -0.09) リトリート守備】
-            home_target = np.array([0.0, -0.09], dtype=np.float64)
-            d_home = float(np.linalg.norm(s1_pos - home_target))
-            reward += 1.0 * max(0.0, 1.0 - d_home / 0.15)
+            # 【敵陣ボール局面: 自陣クリア状態を高評価し、次球に備える】
+            reward += 0.35
 
-        # 5. 中間線突破ショット報酬 (ボールを相手コートへ強く打ち抜いた瞬間)
-        is_near_center = (0.0 <= b_pos[1] <= 0.03)
-        is_moving_forward = (b_vel[1] > 0.1)
-        if is_near_center and is_moving_forward:
-            shot_mult = config.PRETRAIN_SHOT_OVER_MIDDLE if self.mode == "pretrain" else 5.0
-            reward += (abs(float(b_vel[1])) ** 2) * shot_mult * decay
+            if b_vel[1] < -0.05:
+                # 返球が来る場合: 迎撃ラインで先回り
+                intercept_target = np.array([b_pred_x, -0.065], dtype=np.float64)
+                d_int = float(np.linalg.norm(s1_pos - intercept_target))
+                reward += 0.35 * max(0.0, 1.0 - d_int / 0.15)
+            else:
+                # 敵陣側にある場合: 中央守備位置でコースを塞ぐ
+                block_x = float(np.clip(b_pos[0] * 0.45, -0.08, 0.08))
+                home_target = np.array([block_x, -0.085], dtype=np.float64)
+                d_home = float(np.linalg.norm(s1_pos - home_target))
+                reward += 0.25 * max(0.0, 1.0 - d_home / 0.15)
 
-        # 6. ボール接触ボーナス (触ることを常に肯定)
-        if d_ball_s1 < 0.018:
-            rel_speed = float(np.linalg.norm(b_vel - s1_vel))
-            col_weight = config.PRETRAIN_COLLISION_BALL if self.mode == "pretrain" else config.SELFPLAY_COLLISION_BALL
-            reward += col_weight * float(np.exp(-0.1 / (rel_speed + 1e-6))) * decay
+        # 6. ハーフライン突破クリア報酬 (相手陣へ押し返した瞬間)
+        if crossed_to_opp:
+            shot_mult = 4.0 if self.mode == "pretrain" else 3.5
+            reward += (5.0 + min(float(b_vel[1]), 1.5) * shot_mult) * decay
+
+        # 7. 強打打ち返し＆コーナー脱出ボーナス
+        if hit_occurred:
+            dv_y = float(b_vel[1]) - prev_b_vy
+            if b_vel[1] > 0.15 or dv_y > 0.15:
+                to_opp_goal = self.hole_opponent - b_pos
+                to_opp_dir = to_opp_goal / (float(np.linalg.norm(to_opp_goal)) + 1e-6)
+                b_dir = b_vel / (b_speed + 1e-6)
+                goal_align = max(0.0, float(np.dot(b_dir, to_opp_dir)))
+                forward_gain = max(0.0, dv_y)
+                reward += (2.0 + 3.0 * min(max(0.0, float(b_vel[1])), 1.5) + 1.5 * forward_gain + 1.5 * goal_align) * decay
+            elif abs(b_pos[0]) > 0.105 and b_pos[1] < 0.0:
+                # コーナー・壁際から中央内側へボールを掻き出した場合の脱出ボーナス
+                inward_vx = -float(np.sign(b_pos[0]) * b_vel[0])
+                if inward_vx > 0.12:
+                    reward += (2.5 + 2.0 * min(inward_vx, 0.8)) * decay
+
+        # 8. 壁際・コーナーでのボール押さえ込みペナルティ
+        if (abs(s1_pos[0]) > 0.12 or s1_pos[1] < -0.175) and d_ball_s1 < 0.028 and b_speed < 0.06:
+            reward -= 0.25
 
         # 7. 壁際スタック・張り付きペナルティ (境界から 3cm 以内で毎ステップ減点)
         cost_wall = 0.0
