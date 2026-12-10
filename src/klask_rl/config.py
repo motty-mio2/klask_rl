@@ -13,10 +13,10 @@ PHYSICS_DT = 0.001
 MUJOCO_SUBSTEPS = round((1.0 / INFERENCE_HZ) / PHYSICS_DT)  # 33 サブステップ
 
 # ==========================================
-# モータスペック (現行実機 CoreXY NEMA17 + TMC2209)
+# モータスペック (現行実機 CoreXY NEMA17: 6.0 rev/s, 10.0 rev/s^2)
 # ==========================================
-MOTOR_MAX_VELOCITY = 0.4       # [m/s] 最大速度 (400 mm/s)
-MOTOR_MAX_ACCEL = 3.0          # [m/s^2] 最大加速度 (脱調防止・実用安全スペック 3000 mm/s^2)
+MOTOR_MAX_VELOCITY = 0.14      # [m/s] 最大速度 (約 140 mm/s)
+MOTOR_MAX_ACCEL = 0.23         # [m/s^2] 最大加速度 (約 230 mm/s^2)
 COLLISION_AVOIDANCE_DECEL_DIST = 0.09  # [m] 減速開始距離
 COLLISION_AVOIDANCE_MIN_CLEARANCE = 0.0075 * 1.8  # [m] 最小マージン
 
