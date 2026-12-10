@@ -87,22 +87,27 @@ class OnnxablePolicy(th.nn.Module):
 
 
 def export_onnx(model: PPO, output_path: str) -> None:
-    """学習済みモデルを ONNX 形式で出力"""
+    """学習済みモデルを単一ファイルの ONNX 形式で出力"""
     os.makedirs(os.path.dirname(output_path), exist_ok=True)
     onnx_policy = OnnxablePolicy(
         model.policy.mlp_extractor,
         model.policy.action_net,
     )
+    onnx_policy.eval()
     dummy_input = th.zeros(1, config.OBS_DIM, dtype=th.float32)
     th.onnx.export(
         onnx_policy,
         (dummy_input,),
         output_path,
         opset_version=17,
+        dynamo=False,
         input_names=["observation"],
         output_names=["action"],
         dynamic_axes={"observation": {0: "batch_size"}, "action": {0: "batch_size"}},
     )
+    data_sidecar = output_path + ".data"
+    if os.path.exists(data_sidecar):
+        os.remove(data_sidecar)
     print(f"✅ ONNX model exported to: {output_path}")
 
 

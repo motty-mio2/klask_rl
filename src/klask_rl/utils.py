@@ -127,8 +127,8 @@ class AggressiveHeuristicPolicy:
     def predict(self, obs: np.ndarray, deterministic: bool = True) -> tuple[np.ndarray, None]:
         striker = obs[0:2]
         striker_vel = obs[2:4]
-        puck = obs[8:10]
-        puck_vel = obs[10:12]
+        puck = obs[4:6]
+        puck_vel = obs[6:8]
 
         # 1. 守備位置・迎撃位置の決定
         if puck[1] < -0.015:

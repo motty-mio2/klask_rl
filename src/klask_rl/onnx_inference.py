@@ -8,7 +8,7 @@ sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 import config
 
 def main() -> None:
-    onnx_path = "models/klask_ppo_model.onnx"
+    onnx_path = sys.argv[1] if len(sys.argv) > 1 else "models/klask_ppo_selfplay.onnx"
     
     if not os.path.exists(onnx_path):
         print(f"Error: {onnx_path} not found. Please run training first.")
@@ -26,23 +26,47 @@ def main() -> None:
     print(f"Inference using {onnx_path}")
     print(f"Input name: {input_name}")
     print(f"Output name: {output_name}")
+    print(f"Expected observation dimension: {config.OBS_DIM}")
 
-    obs_dim = 6 * config.NUM_HISTORY_FRAMES + 6
-    print(f"Expected observation dimension: {obs_dim} (6 variables * {config.NUM_HISTORY_FRAMES} frames + 6 velocities)")
+    # サンプル入力の作成 (バッチサイズ1, 観測値 12次元)
+    # [own_pos(2), own_vel(2), ball_pos(2), ball_vel(2), angle_own_ball_goal, dist_ball_own_goal, dist_ball_other_goal, dist_ball_own]
+    own_pos = np.array([0.0, -0.105], dtype=np.float32)
+    own_vel = np.array([0.0, 0.0], dtype=np.float32)
+    ball_pos = np.array([0.05, -0.02], dtype=np.float32)
+    ball_vel = np.array([0.0, -0.2], dtype=np.float32)
+    own_goal = np.array(config.PLAYER_GOAL[:2], dtype=np.float32)
+    other_goal = np.array(config.OPPONENT_GOAL[:2], dtype=np.float32)
 
-    # サンプル入力の作成 (バッチサイズ1, 観測値 obs_dim)
-    # 単一フレームの観測値: [Ball_X, Ball_Y, Ego_X, Ego_Y, Opp_X, Opp_Y]
-    single_obs = np.array([0.5, -0.2, 0.1, -0.5, 0.0, 0.5], dtype=np.float32)
-    velocity = np.zeros(6, dtype=np.float32)  # [Ball_VX, Ball_VY, Ego_VX, Ego_VY, Opp_VX, Opp_VY]
-    sample_obs = np.concatenate([np.tile(single_obs, config.NUM_HISTORY_FRAMES), velocity])[None].astype(np.float32)
+    v_own_ball = ball_pos - own_pos
+    v_own_goal = other_goal - own_pos
+    cos_th = np.clip(
+        np.dot(v_own_ball, v_own_goal) / (np.linalg.norm(v_own_ball) * np.linalg.norm(v_own_goal) + 1e-8),
+        -1.0,
+        1.0,
+    )
+    angle_own_ball_goal = float(np.arccos(cos_th))
+    dist_ball_own_goal = float(np.linalg.norm(ball_pos - own_goal))
+    dist_ball_other_goal = float(np.linalg.norm(ball_pos - other_goal))
+    dist_ball_own = float(np.linalg.norm(v_own_ball))
+
+    sample_obs = np.array([[
+        own_pos[0], own_pos[1],
+        own_vel[0], own_vel[1],
+        ball_pos[0], ball_pos[1],
+        ball_vel[0], ball_vel[1],
+        angle_own_ball_goal,
+        dist_ball_own_goal,
+        dist_ball_other_goal,
+        dist_ball_own,
+    ]], dtype=np.float32)
 
     # 推論実行
-    # outputs[0] に行動 [Target_X, Target_Y] が返る
+    # outputs[0] に速度指令 [vx_norm, vy_norm] が返る
     outputs = session.run([output_name], {input_name: sample_obs})
     action = outputs[0]
 
     print("\nSample Observation: ", sample_obs[0])
-    print("Predicted Action (Target XY): ", action[0])
+    print("Predicted Action (Velocity Command [-1, 1]): ", action[0])
 
 if __name__ == "__main__":
     main()

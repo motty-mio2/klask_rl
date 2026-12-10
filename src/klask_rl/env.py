@@ -26,15 +26,15 @@ def calculate_angle(v1: np.ndarray, v2: np.ndarray) -> float:
 class KlaskEnv(gym.Env[np.ndarray, np.ndarray]):
     """Klask MuJoCo Environment (Real-Hardware Spec: 30Hz Control / 60fps Vision Estimator).
 
-    Observation (20 dims):
+    Observation (12 dims, opponent-free):
       [0:2]   own_pos (x, y) [m] (Encoder/Motor feedback: accurate & zero latency)
       [2:4]   own_vel (vx, vy) [m/s]
-      [4:6]   other_pos (x, y) [m] (Vision: with realistic noise & occasional dropout)
-      [6:8]   other_vel (vx, vy) [m/s]
-      [8:10]  ball_pos (x, y) [m] (Vision: 60fps camera latest frame)
-      [10:12] ball_vel (vx, vy) [m/s] (Estimated from consecutive 60fps frames, dt=16.67ms)
-      [12:16] Relative geometric angles (angle_own_ball_goal, angle_other_ball_goal, etc.)
-      [16:20] Relative geometric distances (ball-goals, ball-players)
+      [4:6]   ball_pos (x, y) [m] (Vision: 60fps camera latest frame)
+      [6:8]   ball_vel (vx, vy) [m/s] (Estimated from consecutive 60fps frames, dt=16.67ms)
+      [8]     angle_own_ball_goal [rad]
+      [9]     dist_ball_own_goal [m]
+      [10]    dist_ball_other_goal [m]
+      [11]    dist_ball_own [m]
 
     Actions:
       2D continuous [-1.0, 1.0] velocity command, rate-limited by max_accel (3.0 m/s^2)
@@ -108,8 +108,6 @@ class KlaskEnv(gym.Env[np.ndarray, np.ndarray]):
 
         # 60fps ビジョンバッファ (中間フレーム位置記録用)
         self.ball_pos_mid = np.zeros(2, dtype=np.float64)
-        self.other_pos_cached_p1 = np.zeros(2, dtype=np.float64)
-        self.other_pos_cached_p2 = np.zeros(2, dtype=np.float64)
 
         self.episode_steps = 0
         self.max_steps = config.MAX_EPISODE_STEPS
@@ -152,14 +150,12 @@ class KlaskEnv(gym.Env[np.ndarray, np.ndarray]):
             self._opponent_key = "custom"
 
     # ------------------------------------------------------------------
-    # 観測計算 (ビジョン60fps速度推定 ＆ 実機ノイズ模擬)
+    # 観測計算 (ビジョン60fps速度推定 ＆ 相手なし12次元観測)
     # ------------------------------------------------------------------
     def _compute_extended_obs(
         self,
         own_pos: np.ndarray,
         own_vel: np.ndarray,
-        other_pos: np.ndarray,
-        other_vel: np.ndarray,
         ball_pos: np.ndarray,
         ball_vel: np.ndarray,
         own_goal: np.ndarray,
@@ -167,37 +163,22 @@ class KlaskEnv(gym.Env[np.ndarray, np.ndarray]):
     ) -> np.ndarray:
         v_own_to_ball = ball_pos - own_pos
         v_own_to_goal = other_goal - own_pos
-        v_own_to_other = other_pos - own_pos
-
-        v_other_to_ball = ball_pos - other_pos
-        v_other_to_goal = own_goal - other_pos
-        v_other_to_own = own_pos - other_pos
 
         ang_own_ball_goal = calculate_angle(v_own_to_ball, v_own_to_goal)
-        ang_other_ball_goal = calculate_angle(v_other_to_ball, v_other_to_goal)
-        ang_own_ball_other = calculate_angle(v_own_to_ball, v_own_to_other)
-        ang_other_ball_own = calculate_angle(v_other_to_ball, v_other_to_own)
 
         dist_ball_own_goal = float(np.linalg.norm(ball_pos - own_goal))
         dist_ball_other_goal = float(np.linalg.norm(ball_pos - other_goal))
         dist_ball_own = float(np.linalg.norm(v_own_to_ball))
-        dist_ball_other = float(np.linalg.norm(v_other_to_ball))
 
         obs = np.array([
             own_pos[0], own_pos[1],
             own_vel[0], own_vel[1],
-            other_pos[0], other_pos[1],
-            other_vel[0], other_vel[1],
             ball_pos[0], ball_pos[1],
             ball_vel[0], ball_vel[1],
             ang_own_ball_goal,
-            ang_other_ball_goal,
-            ang_own_ball_other,
-            ang_other_ball_own,
             dist_ball_own_goal,
             dist_ball_other_goal,
             dist_ball_own,
-            dist_ball_other,
         ], dtype=np.float32)
         return obs
 
@@ -205,17 +186,6 @@ class KlaskEnv(gym.Env[np.ndarray, np.ndarray]):
         # 自位置・速度 (モータエンコーダ: 高精度・ノイズなし)
         s1_pos = self.data.qpos[0:2] + np.array([0.0, -config.STRIKER_Y_OFFSET])
         s1_vel = self.data.qvel[0:2].copy()
-
-        # 相手位置 (カメラビジョン: ノイズ・欠落を模擬)
-        s2_pos_true = self.data.qpos[2:4] + np.array([0.0, config.STRIKER_Y_OFFSET])
-        if config.ENABLE_REAL_SENSOR_NOISE and self.np_random.random() < config.OPPONENT_DROP_PROB:
-            s2_pos = self.other_pos_cached_p1.copy()
-        else:
-            s2_pos = s2_pos_true.copy()
-            if config.ENABLE_REAL_SENSOR_NOISE:
-                s2_pos += self.np_random.normal(0.0, config.OPPONENT_POS_NOISE_STD, size=2)
-            self.other_pos_cached_p1 = s2_pos.copy()
-        s2_vel = self.data.qvel[2:4].copy()
 
         # ボール (最新カメラフレーム位置 ＋ 60fps直近差分からの速度推定)
         b_pos = self.data.qpos[4:6].copy()
@@ -226,8 +196,6 @@ class KlaskEnv(gym.Env[np.ndarray, np.ndarray]):
         return self._compute_extended_obs(
             own_pos=s1_pos,
             own_vel=s1_vel,
-            other_pos=s2_pos,
-            other_vel=s2_vel,
             ball_pos=b_pos,
             ball_vel=b_vel,
             own_goal=self.hole_player,
@@ -236,16 +204,6 @@ class KlaskEnv(gym.Env[np.ndarray, np.ndarray]):
 
     def _get_obs_p2(self) -> np.ndarray:
         """P2視点: 盤面座標を180°反転 (点対称)"""
-        s1_pos_true = -(self.data.qpos[0:2] + np.array([0.0, -config.STRIKER_Y_OFFSET]))
-        if config.ENABLE_REAL_SENSOR_NOISE and self.np_random.random() < config.OPPONENT_DROP_PROB:
-            s1_pos = self.other_pos_cached_p2.copy()
-        else:
-            s1_pos = s1_pos_true.copy()
-            if config.ENABLE_REAL_SENSOR_NOISE:
-                s1_pos += self.np_random.normal(0.0, config.OPPONENT_POS_NOISE_STD, size=2)
-            self.other_pos_cached_p2 = s1_pos.copy()
-        s1_vel = -self.data.qvel[0:2].copy()
-
         s2_pos = -(self.data.qpos[2:4] + np.array([0.0, config.STRIKER_Y_OFFSET]))
         s2_vel = -self.data.qvel[2:4].copy()
 
@@ -256,8 +214,6 @@ class KlaskEnv(gym.Env[np.ndarray, np.ndarray]):
         return self._compute_extended_obs(
             own_pos=s2_pos,
             own_vel=s2_vel,
-            other_pos=s1_pos,
-            other_vel=s1_vel,
             ball_pos=b_pos,
             ball_vel=b_vel,
             own_goal=self.hole_player,
@@ -382,8 +338,6 @@ class KlaskEnv(gym.Env[np.ndarray, np.ndarray]):
         self.prev_v2 = np.zeros(2, dtype=np.float64)
 
         self.ball_pos_mid = self.data.qpos[4:6].copy()
-        self.other_pos_cached_p1 = self.data.qpos[2:4] + np.array([0.0, config.STRIKER_Y_OFFSET])
-        self.other_pos_cached_p2 = -(self.data.qpos[0:2] + np.array([0.0, -config.STRIKER_Y_OFFSET]))
 
         self.episode_steps = 0
         self.num_hits = 0
